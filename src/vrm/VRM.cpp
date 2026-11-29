@@ -383,20 +383,24 @@ namespace krkrvrm {
     }
 
     void VRMExpressionManager::resolveTexBinds(
-            const std::unordered_map<int, std::shared_ptr<MToonMaterial>>& matByIdx) {
+            const std::unordered_map<int, std::vector<std::shared_ptr<MToonMaterial>>>& matByIdx) {
         hasTexBinds_ = false;
         for (auto& [name, expr] : expressions_) {
             expr.texBinds.clear();
             for (const auto& raw : expr.texBindsRaw) {
                 auto it = matByIdx.find(raw.matIndex);
-                if (it == matByIdx.end() || !it->second) continue;
-                TexBind tb;
-                tb.material = it->second;
-                // initial は uvOffset=(0,0)/uvScale=(1,1)。delta = target - initial。
-                tb.deltaOffset.set(raw.offset.x, raw.offset.y);
-                tb.deltaScale.set(raw.scale.x - 1.f, raw.scale.y - 1.f);
-                expr.texBinds.push_back(std::move(tb));
-                hasTexBinds_ = true;
+                if (it == matByIdx.end()) continue;
+                // 同じ material を複数の primitive が使う場合は全部に効かせる
+                for (const auto& mt : it->second) {
+                    if (!mt) continue;
+                    TexBind tb;
+                    tb.material = mt;
+                    // initial は uvOffset=(0,0)/uvScale=(1,1)。delta = target - initial。
+                    tb.deltaOffset.set(raw.offset.x, raw.offset.y);
+                    tb.deltaScale.set(raw.scale.x - 1.f, raw.scale.y - 1.f);
+                    expr.texBinds.push_back(std::move(tb));
+                    hasTexBinds_ = true;
+                }
             }
         }
     }
@@ -1521,7 +1525,7 @@ namespace krkrvrm {
             if (!mtoon.empty()) {
                 const auto& meshes = gltf["meshes"];
                 int swapped = 0, outlined = 0, rimmed = 0;
-                std::unordered_map<int, std::shared_ptr<MToonMaterial>> matByIdx;// textureTransformBind 解決用
+                std::unordered_map<int, std::vector<std::shared_ptr<MToonMaterial>>> matByIdx;// textureTransformBind 解決用
                 for (int meshI = 0; meshI < static_cast<int>(meshes.size()); ++meshI) {
                     if (!meshes[meshI].contains("primitives")) continue;
                     const auto& prims = meshes[meshI]["primitives"];
@@ -1585,7 +1589,7 @@ namespace krkrvrm {
                             sp.outlineWidth = pit->second.outlineWidth;
                         }
                         auto toon = createMToon(*vrm, std::move(sp), mesh);
-                        matByIdx[matIdx] = toon;// textureTransformBind 解決用
+                        matByIdx[matIdx].push_back(toon);// textureTransformBind 解決用
                         mesh->setMaterial(toon->renderer->surface());
                         ++swapped;
 

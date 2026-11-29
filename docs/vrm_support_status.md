@@ -150,8 +150,8 @@ GL 版の開発で今から守ること:
   `state` を書いて `sync()` する。分離前後で 9 通りの描画 (VRM 0.x / 1.0・表情の UV 移動・
   UV アニメーション・乗算色・輪郭線) がバイト一致することを確認)
 
-既知: 同じ glTF material を複数の primitive が使うとき、textureTransformBind は最後に作った
-primitive の MToon にしか効かない (分離前からの挙動。`matByIdx` が material index ごとに 1 つしか持たない)
+同じ glTF material を複数の primitive が使うとき、textureTransformBind が最後に作った primitive の
+MToon にしか効かなかった問題は 2026-11-29 に修正 (material index → 全 primitive の MToon を引くようにした)。
 
 ---
 

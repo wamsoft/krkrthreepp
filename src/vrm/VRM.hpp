@@ -107,7 +107,8 @@ namespace krkrvrm {
 
         /// textureTransformBind の glTF material index を MToon マテリアルへ解決する
         /// (MToon 材生成後に VRMLoader が呼ぶ)。
-        void resolveTexBinds(const std::unordered_map<int, std::shared_ptr<MToonMaterial>>& matByIdx);
+        /// matByIdx = glTF material index → その material を使う全 primitive の MToon
+        void resolveTexBinds(const std::unordered_map<int, std::vector<std::shared_ptr<MToonMaterial>>>& matByIdx);
 
     private:
         enum class Override { None, Block, Blend };
