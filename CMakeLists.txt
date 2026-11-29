@@ -25,7 +25,7 @@ add_subdirectory(external/threepp)
 # VRM ロード検証用スタンドアロン exe (GLES/kirikiri 不要)。既定 OFF。
 option(BUILD_VRM_SMOKE_TEST "Build standalone VRM load smoke test" OFF)
 if(BUILD_VRM_SMOKE_TEST)
-    add_executable(vrm_smoke test/vrm_smoke.cpp src/vrm/VRM.cpp)
+    add_executable(vrm_smoke test/vrm_smoke.cpp src/vrm/VRM.cpp src/vrm/MToonGL.cpp)
     target_include_directories(vrm_smoke PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/vrm
         ${CMAKE_CURRENT_SOURCE_DIR}/external/VRM/include
@@ -40,6 +40,7 @@ krkrz_plugin(krkrthreepp
         src/main.cpp
         src/LicensesGen.cpp
         src/vrm/VRM.cpp
+        src/vrm/MToonGL.cpp
     INCLUDES
         ${CMAKE_CURRENT_SOURCE_DIR}/src/vrm
         ${CMAKE_CURRENT_SOURCE_DIR}/external/VRM/include

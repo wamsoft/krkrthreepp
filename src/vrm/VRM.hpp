@@ -20,7 +20,9 @@
 #include <unordered_map>
 #include <vector>
 
-namespace threepp { class Texture; class ShaderMaterial; }
+#include "MToon.hpp"
+
+namespace threepp { class Texture; class Material; }
 
 namespace krkrvrm {
 
@@ -103,9 +105,9 @@ namespace krkrvrm {
         /// lookAt override による抑制係数 (0..1)。VRMLookAt が視線適用量に掛ける。
         [[nodiscard]] float lookAtMultiplier() const { return lookAtMul_; }
 
-        /// textureTransformBind の glTF material index を MToon ShaderMaterial へ解決する
+        /// textureTransformBind の glTF material index を MToon マテリアルへ解決する
         /// (MToon 材生成後に VRMLoader が呼ぶ)。
-        void resolveTexBinds(const std::unordered_map<int, std::shared_ptr<threepp::ShaderMaterial>>& matByIdx);
+        void resolveTexBinds(const std::unordered_map<int, std::shared_ptr<MToonMaterial>>& matByIdx);
 
     private:
         enum class Override { None, Block, Blend };
@@ -121,7 +123,7 @@ namespace krkrvrm {
             threepp::Vector2 scale{1.f, 1.f};
         };
         struct TexBind {///< 解決後
-            std::shared_ptr<threepp::ShaderMaterial> material;
+            std::shared_ptr<MToonMaterial> material;
             threepp::Vector2 deltaOffset{0.f, 0.f};///< target.offset - initial(0)
             threepp::Vector2 deltaScale{0.f, 0.f}; ///< target.scale  - initial(1)
         };
@@ -278,13 +280,17 @@ namespace krkrvrm {
         VRMMeta meta;
         std::vector<VRMNodeConstraint> constraints;///< VRMC_node_constraint (dependency 順)
         VRMSpringBoneManager springBone;           ///< VRMC_springBone (揺れもの)
-        /// MToon ShaderMaterial が uniform で raw Texture* 参照するテクスチャの寿命保持。
-        /// (元材差し替えで解放されないよう VRM が所有し続ける)
+        /// テクスチャの寿命保持 (MToon の params が持つ分とは別に、読み込み時に使ったもの)。
         std::vector<std::shared_ptr<threepp::Texture>> keepAliveTextures;
+
+        /// MToon マテリアル (primitive 単位)。描画に依存しない定義 + 描画部の実体 (MToon.hpp)。
+        std::vector<std::shared_ptr<MToonMaterial>> mtoonMaterials;
+        /// threepp のマテリアル (surface / outline) から、それを持つ MToon を引く。無ければ nullptr
+        [[nodiscard]] MToonMaterial* findMToon(const threepp::Material* m) const;
 
         /// MToon UV アニメーション (スクロール/回転)。update(dt) で uvOffset/uvRotPhase を更新。
         struct UVAnim {
-            std::shared_ptr<threepp::ShaderMaterial> material;
+            std::shared_ptr<MToonMaterial> material;
             float scrollX = 0.f, scrollY = 0.f, rotSpeed = 0.f;
         };
         std::vector<UVAnim> uvAnims;
@@ -312,15 +318,9 @@ namespace krkrvrm {
             std::vector<std::shared_ptr<threepp::Mesh>> meshes; ///< この material を使う primitive
             threepp::Vector3 color{1.f, 1.f, 1.f};              ///< setMaterialColor の乗算色
             bool visible = true;
-        };
-        struct ColorSlot {///< 乗算の元になる uniform の元値
-            std::shared_ptr<threepp::ShaderMaterial> material;
-            std::string uniform;
-            threepp::Vector3 original;
-            int entry;///< materials_ の index
+            std::vector<MToonMaterial*> mtoons;                 ///< 乗算色を掛ける MToon (mtoonMaterials が所有)
         };
         std::vector<MaterialEntry> materials_;
-        std::vector<ColorSlot> colorSlots_;
         threepp::Vector3 tint_{1.f, 1.f, 1.f};
         [[nodiscard]] std::size_t materialCount() const { return materials_.size(); }
         [[nodiscard]] std::string materialName(std::size_t i) const {

@@ -14,7 +14,6 @@
 #include <threepp/math/Matrix4.hpp>
 #include <threepp/materials/MeshToonMaterial.hpp>
 #include <threepp/materials/MeshStandardMaterial.hpp>
-#include <threepp/materials/ShaderMaterial.hpp>
 #include <threepp/textures/DataTexture.hpp>
 #include <threepp/objects/SkinnedMesh.hpp>
 #include <threepp/core/Uniform.hpp>
@@ -32,237 +31,6 @@
 namespace krkrvrm {
 
     namespace {
-        std::shared_ptr<threepp::Texture> whiteDummyTexture();// 前方宣言
-
-        // MToon outline (反転ハル法)。法線方向に outlineWidth 押し出した back-face のみを
-        // 描いてモデル背後にはみ出させ輪郭線にする。スキニング対応(SkinnedMesh でも変形追従)。
-        std::shared_ptr<threepp::ShaderMaterial> makeOutlineMaterial(const threepp::Color& color, float width,
-                                                                    threepp::Texture* baseMap = nullptr,
-                                                                    float alphaCutoff = 0.f) {
-            auto mat = threepp::ShaderMaterial::create();
-            // three-vrm 準拠: オブジェクト空間で objectNormal に沿ってオフセットし、
-            // z を僅かに奥へ押して z-fight を防ぐ。view 空間 push は鋭いエッジで
-            // 反転ハルが裏返り大きなフラップとして飛び出すため使わない。
-            mat->vertexShader = R"(
-#include <common>
-#include <morphtarget_pars_vertex>
-#include <skinning_pars_vertex>
-uniform float outlineWidth;
-varying vec2 vUvO;
-void main() {
-    vUvO = uv;
-    #include <beginnormal_vertex>
-    #include <morphnormal_vertex>
-    #include <skinbase_vertex>
-    #include <skinnormal_vertex>
-    #include <begin_vertex>
-    #include <morphtarget_vertex>
-    #include <skinning_vertex>
-    vec3 tNormal = normalMatrix * objectNormal;
-    vec3 outlineOffset = outlineWidth * length( tNormal ) * objectNormal;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4( outlineOffset + transformed, 1.0 );
-    gl_Position.z += 1e-6 * gl_Position.w;
-}
-)";
-            // surface と同じアルファ discard を行う。これをしないとフリル(レース)等の
-            // 透明部分まで outline が単色で塗られ、透明三角が△として飛び出す。
-            mat->fragmentShader = R"(
-uniform vec3 outlineColor;
-uniform sampler2D baseMap;
-uniform int hasBaseMap;
-uniform float alphaCutoff;
-varying vec2 vUvO;
-void main() {
-    if ( hasBaseMap != 0 && alphaCutoff > 0.0 ) {
-        if ( texture2D( baseMap, vUvO ).a < alphaCutoff ) discard;
-    }
-    gl_FragColor = vec4( outlineColor, 1.0 );
-}
-)";
-            mat->uniforms = threepp::UniformMap{
-                    {"outlineWidth", threepp::Uniform(width)},
-                    {"outlineColor", threepp::Uniform(threepp::Vector3(color.r, color.g, color.b))},
-                    {"baseMap", threepp::Uniform(baseMap ? baseMap : whiteDummyTexture().get())},
-                    {"hasBaseMap", threepp::Uniform(baseMap ? 1 : 0)},
-                    {"alphaCutoff", threepp::Uniform(alphaCutoff)}};
-            mat->side = threepp::Side::Back;// 反転ハル(front cull)
-            mat->lights = false;
-            return mat;
-        }
-
-
-        // MToon 本体 (lights 有効の ShaderMaterial)。lit/shade トゥーン陰影を
-        // shadingShift/shadingToony のランプで表現し、rim(フレネル)/emissive を統合する。
-        // shade は baseColorTexture を共有し shadeColorFactor で tint する(VRM の一般ケース)。
-        // skinning は SkinnedMesh で自動有効、morph は morphTargets フラグ(呼び出し側で設定)。
-        struct MToonShaderParams {
-            threepp::Color litColor{1.f, 1.f, 1.f};
-            threepp::Color shadeColor{1.f, 1.f, 1.f};
-            float shadingShift = -0.05f;
-            float shadingToony = 0.9f;
-            threepp::Texture* baseMap = nullptr;
-            threepp::Color emissive{0.f, 0.f, 0.f};
-            threepp::Texture* emissiveMap = nullptr;
-            threepp::Color rimColor{0.f, 0.f, 0.f};
-            float rimPower = 5.f, rimLift = 0.f;
-            threepp::Texture* normalMap = nullptr;
-            float normalScale = 1.f;
-            threepp::Texture* matcapMap = nullptr;      ///< 0.x _SphereAdd / 1.0 matcapTexture (加算)
-            threepp::Color matcapColor{1.f, 1.f, 1.f};
-            float opacity = 1.f, alphaTest = 0.f;
-            bool transparent = false;
-            threepp::Side side = threepp::Side::Front;
-        };
-
-        // sampler uniform に null Texture* を渡すと threepp がバインド時にクラッシュするため、
-        // テクスチャの無いスロット用に 1x1 白ダミーを共有で用意する。
-        std::shared_ptr<threepp::Texture> whiteDummyTexture() {
-            static std::shared_ptr<threepp::Texture> tex;
-            if (!tex) {
-                std::vector<unsigned char> px{255, 255, 255, 255};
-                auto t = threepp::DataTexture::create<unsigned char>(4, 1, 1);
-                t->image().setData(threepp::ImageData(std::move(px)));
-                t->needsUpdate();
-                tex = t;
-            }
-            return tex;
-        }
-
-        std::shared_ptr<threepp::ShaderMaterial> makeMToonMaterial(const MToonShaderParams& p) {
-            auto mat = threepp::ShaderMaterial::create();
-            mat->vertexShader = R"(
-#include <common>
-#include <morphtarget_pars_vertex>
-#include <skinning_pars_vertex>
-varying vec2 vMUv;
-varying vec3 vMNormal;
-varying vec3 vMViewPos;
-void main() {
-    vMUv = uv;
-    #include <beginnormal_vertex>
-    #include <morphnormal_vertex>
-    #include <skinbase_vertex>
-    #include <skinnormal_vertex>
-    #include <begin_vertex>
-    #include <morphtarget_vertex>
-    #include <skinning_vertex>
-    vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );
-    vMViewPos = -mvPosition.xyz;
-    vMNormal  = normalize( normalMatrix * objectNormal );
-    gl_Position = projectionMatrix * mvPosition;
-}
-)";
-            mat->fragmentShader = R"(
-uniform vec3 litFactor;
-uniform vec3 shadeFactor;
-uniform float shadingShift;
-uniform float shadingToony;
-uniform float opacity;
-uniform float alphaCutoff;
-uniform int opaqueMode;        // 1=不透明(αを1に固定)。テクスチャαを無視する
-uniform vec3 emissiveFactor;
-uniform vec3 rimFactor;
-uniform float rimPower;
-uniform float rimLift;
-uniform vec3 keyLightDir;    // view 空間の主光源方向 (面→光源)
-uniform vec3 keyLightColor;
-uniform vec3 ambientColor;
-uniform vec3 matcapColor;
-uniform float normalScale;
-uniform vec2 uvOffset;         // textureTransformBind / UVアニメ scroll: uv = rot(vMUv)*uvScale + uvOffset
-uniform vec2 uvScale;
-uniform float uvRotPhase;      // UVアニメ回転 (中心まわり, ラジアン)
-uniform sampler2D baseMap;     uniform int hasBaseMap;
-uniform sampler2D emissiveMap; uniform int hasEmissiveMap;
-uniform sampler2D normalMap;   uniform int hasNormalMap;
-uniform sampler2D matcapMap;   uniform int hasMatcap;
-varying vec2 vMUv;
-varying vec3 vMNormal;
-varying vec3 vMViewPos;
-float linstep( float a, float b, float t ) { return clamp( ( t - a ) / max( 1e-4, b - a ), 0.0, 1.0 ); }
-// tangent 属性が無い VRM 向け: 画面微分から接空間を組んで法線マップを適用 (three.js perturbNormal2Arb 相当)
-vec3 perturbNormal( vec3 N, vec3 pos, vec2 uv, vec3 mapN ) {
-    vec3 q0 = dFdx( pos ); vec3 q1 = dFdy( pos );
-    vec2 st0 = dFdx( uv ); vec2 st1 = dFdy( uv );
-    vec3 S = normalize( q0 * st1.t - q1 * st0.t );
-    vec3 T = normalize( -q0 * st1.s + q1 * st0.s );
-    return normalize( mat3( S, T, N ) * mapN );
-}
-void main() {
-    vec2 uv = vMUv;
-    if ( uvRotPhase != 0.0 ) {              // UVアニメ回転 (中心まわり)
-        float c = cos( uvRotPhase ), s = sin( uvRotPhase );
-        uv = mat2( c, -s, s, c ) * ( uv - 0.5 ) + 0.5;
-    }
-    uv = uv * uvScale + uvOffset;          // textureTransformBind / UVアニメ scroll
-    vec4 tex = ( hasBaseMap != 0 ) ? texture2D( baseMap, uv ) : vec4( 1.0 );
-    vec3 lit   = litFactor   * tex.rgb;
-    vec3 shade = shadeFactor * tex.rgb;
-    float alpha = opacity * tex.a;
-    if ( alphaCutoff > 0.0 && alpha < alphaCutoff ) discard;// cutout
-    if ( opaqueMode != 0 ) alpha = 1.0;                    // 不透明材はαを無視(背景が透けるのを防ぐ)
-    vec3 pos = -vMViewPos;                 // view 空間の面位置 (= mvPosition.xyz)
-    vec3 N = normalize( vMNormal );
-    if ( hasNormalMap != 0 ) {
-        vec3 mapN = texture2D( normalMap, uv ).xyz * 2.0 - 1.0;
-        mapN.xy *= normalScale;
-        N = perturbNormal( N, pos, uv, mapN );
-    }
-    vec3 V = normalize( vMViewPos );
-    float dotNL = dot( N, normalize( keyLightDir ) );
-    float sh = linstep( -1.0 + shadingToony, 1.0 - shadingToony, dotNL + shadingShift );
-    vec3 col = mix( shade, lit, sh ) * keyLightColor;
-    col += lit * ambientColor;                       // ambient/GI は lit 全開扱い
-    col += emissiveFactor * ( ( hasEmissiveMap != 0 ) ? texture2D( emissiveMap, uv ).rgb : vec3( 1.0 ) );
-    float f = clamp( 1.0 - max( 0.0, dot( N, V ) ) + rimLift, 0.0, 1.0 );
-    col += rimFactor * pow( f, max( 0.001, rimPower ) );
-    if ( hasMatcap != 0 ) {                // matcap (0.x _SphereAdd 相当): three-vrm 準拠の球UVで加算
-        vec3 mx = normalize( vec3( V.z, 0.0, -V.x ) );
-        vec3 my = cross( V, mx );
-        vec2 muv = 0.5 + 0.5 * vec2( dot( mx, N ), -dot( my, N ) );
-        col += matcapColor * texture2D( matcapMap, muv ).rgb;
-    }
-    gl_FragColor = vec4( col, alpha );
-}
-)";
-            auto v3 = [](const threepp::Color& c) { return threepp::Vector3(c.r, c.g, c.b); };
-            mat->uniforms = threepp::UniformMap{
-                    {"litFactor", threepp::Uniform(v3(p.litColor))},
-                    {"shadeFactor", threepp::Uniform(v3(p.shadeColor))},
-                    {"shadingShift", threepp::Uniform(p.shadingShift)},
-                    {"shadingToony", threepp::Uniform(p.shadingToony)},
-                    {"opacity", threepp::Uniform(p.opacity)},
-                    {"alphaCutoff", threepp::Uniform(p.alphaTest)},
-                    {"opaqueMode", threepp::Uniform(p.transparent ? 0 : 1)},
-                    {"emissiveFactor", threepp::Uniform(v3(p.emissive))},
-                    {"rimFactor", threepp::Uniform(v3(p.rimColor))},
-                    {"rimPower", threepp::Uniform(p.rimPower)},
-                    {"rimLift", threepp::Uniform(p.rimLift)},
-                    {"matcapColor", threepp::Uniform(v3(p.matcapColor))},
-                    {"normalScale", threepp::Uniform(p.normalScale)},
-                    {"uvOffset", threepp::Uniform(threepp::Vector2(0.f, 0.f))},
-                    {"uvScale", threepp::Uniform(threepp::Vector2(1.f, 1.f))},
-                    {"uvRotPhase", threepp::Uniform(0.f)},
-                    {"baseMap", threepp::Uniform(p.baseMap ? p.baseMap : whiteDummyTexture().get())},
-                    {"hasBaseMap", threepp::Uniform(p.baseMap ? 1 : 0)},
-                    {"emissiveMap", threepp::Uniform(p.emissiveMap ? p.emissiveMap : whiteDummyTexture().get())},
-                    {"hasEmissiveMap", threepp::Uniform(p.emissiveMap ? 1 : 0)},
-                    {"normalMap", threepp::Uniform(p.normalMap ? p.normalMap : whiteDummyTexture().get())},
-                    {"hasNormalMap", threepp::Uniform(p.normalMap ? 1 : 0)},
-                    {"matcapMap", threepp::Uniform(p.matcapMap ? p.matcapMap : whiteDummyTexture().get())},
-                    {"hasMatcap", threepp::Uniform(p.matcapMap ? 1 : 0)},
-                    // 固定キーライト(view 空間・カメラ相対)。threepp lights=true の ShaderMaterial は
-                    // renderer 側 uniform 前提で不安定なため、自前の単一ライトで MToon 陰影を出す。
-                    {"keyLightDir", threepp::Uniform(threepp::Vector3(0.25f, 0.40f, 1.0f))},
-                    {"keyLightColor", threepp::Uniform(threepp::Vector3(0.7f, 0.7f, 0.7f))},
-                    {"ambientColor", threepp::Uniform(threepp::Vector3(0.3f, 0.3f, 0.32f))}};
-            mat->lights = false;
-            mat->transparent = p.transparent;
-            mat->opacity = p.opacity;
-            mat->side = p.side;
-            return mat;
-        }
-
         // three-vrm 方式の outline: 別メッシュではなく、同一メッシュに 2 つ目のマテリアル
         // (outline, BackSide) を持たせ、geometry group を 2 つ張って同一頂点を2回描く。
         // 別 child SkinnedMesh 方式は deform 時にスキンがわずかにずれ反転ハルが flap として
@@ -270,7 +38,7 @@ void main() {
         void addMToonOutline(const std::shared_ptr<threepp::Mesh>& src,
                              const std::shared_ptr<threepp::Material>& outlineMat) {
             auto geo = src->geometry();
-            if (!geo || !geo->groups.empty()) return;// 既存 group あり(多プリミティブ)は非対応
+            if (!outlineMat || !geo || !geo->groups.empty()) return;// 既存 group あり(多プリミティブ)は非対応
             auto surface = src->material();
             if (!surface) return;
             src->setMaterials({surface, outlineMat});
@@ -278,6 +46,23 @@ void main() {
                                               : geo->getAttribute("position")->count();
             geo->addGroup(0, count, 0);// surface
             geo->addGroup(0, count, 1);// outline (同一頂点)
+        }
+
+        // MToon マテリアルを作って VRM に登録する (描画部の実体もここで作る)。
+        // モーフの有無は mesh から決める。
+        std::shared_ptr<MToonMaterial> createMToon(VRM& vrm, MToonParams params,
+                                                   const std::shared_ptr<threepp::Mesh>& mesh) {
+            if (auto geo = mesh->geometry()) {
+                if (geo->getMorphAttribute("position")) {
+                    params.morphTargets = true;
+                    if (geo->getMorphAttribute("normal")) params.morphNormals = true;
+                }
+            }
+            auto mt = std::make_shared<MToonMaterial>();
+            mt->params = std::move(params);
+            mt->renderer = createMToonRenderer(*mt);
+            vrm.mtoonMaterials.push_back(mt);
+            return mt;
         }
     }// namespace
 
@@ -573,8 +358,8 @@ void main() {
         // 4) textureTransformBind: 表情ウェイトで材の UV offset/scale を動かす(瞳移動等)。
         //    材ごとに Σ weight*delta を集計し uvOffset/uvScale uniform を更新する。
         if (hasTexBinds_) {
-            struct Acc { std::shared_ptr<threepp::ShaderMaterial> mat; float ox = 0, oy = 0, sx = 0, sy = 0; };
-            std::unordered_map<threepp::ShaderMaterial*, Acc> acc;
+            struct Acc { std::shared_ptr<MToonMaterial> mat; float ox = 0, oy = 0, sx = 0, sy = 0; };
+            std::unordered_map<MToonMaterial*, Acc> acc;
             for (auto& [name, expr] : expressions_)
                 for (auto& tb : expr.texBinds)
                     if (tb.material) acc[tb.material.get()].mat = tb.material;// 0 で登録(リセット)
@@ -590,15 +375,15 @@ void main() {
                 }
             }
             for (auto& [ptr, a] : acc) {
-                a.mat->uniforms.at("uvOffset").setValue(threepp::Vector2(a.ox, a.oy));
-                a.mat->uniforms.at("uvScale").setValue(threepp::Vector2(1.f + a.sx, 1.f + a.sy));
-                a.mat->uniformsNeedUpdate = true;
+                a.mat->state.uvOffset.set(a.ox, a.oy);
+                a.mat->state.uvScale.set(1.f + a.sx, 1.f + a.sy);
+                a.mat->sync();
             }
         }
     }
 
     void VRMExpressionManager::resolveTexBinds(
-            const std::unordered_map<int, std::shared_ptr<threepp::ShaderMaterial>>& matByIdx) {
+            const std::unordered_map<int, std::shared_ptr<MToonMaterial>>& matByIdx) {
         hasTexBinds_ = false;
         for (auto& [name, expr] : expressions_) {
             expr.texBinds.clear();
@@ -963,40 +748,38 @@ void main() {
     void VRM::collectMaterials(const std::vector<std::string>& gltfMaterialNames,
                                const std::vector<std::pair<int, std::shared_ptr<threepp::Mesh>>>& prims) {
         materials_.clear();
-        colorSlots_.clear();
         materials_.resize(gltfMaterialNames.size());
         for (std::size_t i = 0; i < gltfMaterialNames.size(); ++i) materials_[i].name = gltfMaterialNames[i];
-        // 乗算対象の uniform (MToon 本体 / 輪郭線)。emissive は暗くする用途で効かせる。
-        static const char* kColorUniforms[] = {"litFactor", "shadeFactor", "emissiveFactor", "rimFactor",
-                                               "matcapColor", "outlineColor"};
-        std::set<threepp::ShaderMaterial*> seen;
+        // 乗算色は MToon (本体 / 輪郭線) に掛ける。1 つの MToon は最初に見つかった material に属する
+        std::set<MToonMaterial*> seen;
         for (const auto& [mi, mesh] : prims) {
             if (mi < 0 || mi >= static_cast<int>(materials_.size()) || !mesh) continue;
             materials_[mi].meshes.push_back(mesh);
             for (const auto& m : mesh->materials()) {
-                auto sm = std::dynamic_pointer_cast<threepp::ShaderMaterial>(m);
-                if (!sm || seen.count(sm.get())) continue;
-                seen.insert(sm.get());
-                if (sm->name.empty()) sm->name = materials_[mi].name;
-                for (const char* u : kColorUniforms) {
-                    auto it = sm->uniforms.find(u);
-                    if (it == sm->uniforms.end()) continue;
-                    auto& v = it->second.value();
-                    if (!std::holds_alternative<threepp::Vector3>(v)) continue;
-                    colorSlots_.push_back({sm, u, std::get<threepp::Vector3>(v), mi});
-                }
+                MToonMaterial* mt = findMToon(m.get());
+                if (!mt) continue;
+                if (m->name.empty()) m->name = materials_[mi].name;
+                if (seen.count(mt)) continue;
+                seen.insert(mt);
+                materials_[mi].mtoons.push_back(mt);
             }
         }
     }
 
+    MToonMaterial* VRM::findMToon(const threepp::Material* m) const {
+        if (!m) return nullptr;
+        for (const auto& mt : mtoonMaterials)
+            if (mt->owns(m)) return mt.get();
+        return nullptr;
+    }
+
     void VRM::applyColors() {
-        for (auto& s : colorSlots_) {
-            const auto& c = materials_[s.entry].color;
-            threepp::Vector3 v(s.original.x * c.x * tint_.x,
-                               s.original.y * c.y * tint_.y,
-                               s.original.z * c.z * tint_.z);
-            s.material->uniforms.at(s.uniform).setValue(v);
-            s.material->uniformsNeedUpdate = true;
+        for (auto& e : materials_) {
+            const threepp::Vector3 mul(e.color.x * tint_.x, e.color.y * tint_.y, e.color.z * tint_.z);
+            for (MToonMaterial* mt : e.mtoons) {
+                mt->state.colorMul = mul;
+                mt->sync();
+            }
         }
     }
 
@@ -1087,9 +870,9 @@ void main() {
                 const float ox = std::fmod(a.scrollX * uvAnimTime, 1.f);
                 const float oy = std::fmod(a.scrollY * uvAnimTime, 1.f);
                 const float rot = std::fmod(a.rotSpeed * uvAnimTime, 6.2831853f);
-                a.material->uniforms.at("uvOffset").setValue(threepp::Vector2(ox, oy));
-                a.material->uniforms.at("uvRotPhase").setValue(rot);
-                a.material->uniformsNeedUpdate = true;
+                a.material->state.uvOffset.set(ox, oy);
+                a.material->state.uvRotPhase = rot;
+                a.material->sync();
             }
         }
     }
@@ -1738,7 +1521,7 @@ void main() {
             if (!mtoon.empty()) {
                 const auto& meshes = gltf["meshes"];
                 int swapped = 0, outlined = 0, rimmed = 0;
-                std::unordered_map<int, std::shared_ptr<threepp::ShaderMaterial>> matByIdx;// textureTransformBind 解決用
+                std::unordered_map<int, std::shared_ptr<MToonMaterial>> matByIdx;// textureTransformBind 解決用
                 for (int meshI = 0; meshI < static_cast<int>(meshes.size()); ++meshI) {
                     if (!meshes[meshI].contains("primitives")) continue;
                     const auto& prims = meshes[meshI]["primitives"];
@@ -1766,16 +1549,16 @@ void main() {
                         }
                         if (auto* n = dynamic_cast<threepp::MaterialWithNormalMap*>(mat0)) normalMap = n->normalMap;
 
-                        MToonShaderParams sp;
+                        MToonParams sp;
                         sp.litColor.copy(lit);
                         sp.shadeColor.copy(pit->second.shade);
                         sp.shadingShift = pit->second.shift;
                         sp.shadingToony = pit->second.toony;
-                        sp.baseMap = map.get();
+                        sp.baseMap = map;
                         sp.emissive.copy(emissive);
                         sp.emissive.multiplyScalar(emissiveIntensity);
-                        sp.emissiveMap = emissiveMap.get();
-                        sp.normalMap = normalMap.get();
+                        sp.emissiveMap = emissiveMap;
+                        sp.normalMap = normalMap;
                         if (pit->second.hasRim) {
                             sp.rimColor.copy(pit->second.rimColor);
                             sp.rimPower = pit->second.rimPower;
@@ -1784,9 +1567,8 @@ void main() {
                         if (pit->second.matcapTex >= 0) {
                             auto mcit = result->textures.find(pit->second.matcapTex);
                             if (mcit != result->textures.end() && mcit->second) {
-                                sp.matcapMap = mcit->second.get();
+                                sp.matcapMap = mcit->second;
                                 sp.matcapColor.copy(pit->second.matcapColor);
-                                vrm->keepAliveTextures.push_back(mcit->second);
                             }
                         }
                         if (mat0) {
@@ -1795,20 +1577,16 @@ void main() {
                             sp.alphaTest = mat0->alphaTest;
                             sp.side = mat0->side;
                         }
-                        auto toon = makeMToonMaterial(sp);
-                        matByIdx[matIdx] = toon;// textureTransformBind 解決用
-                        // uniform は raw Texture* 参照。元材差し替えで解放されないよう寿命保持。
-                        if (map) vrm->keepAliveTextures.push_back(map);
-                        if (emissiveMap) vrm->keepAliveTextures.push_back(emissiveMap);
-                        if (normalMap) vrm->keepAliveTextures.push_back(normalMap);
-                        // morph を持つ mesh(顔等)は morphTargets を有効化(頂点シェーダに morph include 済み)
-                        if (auto geo = mesh->geometry()) {
-                            if (geo->getMorphAttribute("position")) {
-                                toon->morphTargets = true;
-                                if (geo->getMorphAttribute("normal")) toon->morphNormals = true;
-                            }
+                        // outline (反転ハル) を重ねる。rim は MToon シェーダに統合済み。
+                        // surface と同じアルファ discard のため base map + alphaTest を使う。
+                        if (pit->second.hasOutline) {
+                            sp.hasOutline = true;
+                            sp.outlineColor.copy(pit->second.outlineColor);
+                            sp.outlineWidth = pit->second.outlineWidth;
                         }
-                        mesh->setMaterial(toon);
+                        auto toon = createMToon(*vrm, std::move(sp), mesh);
+                        matByIdx[matIdx] = toon;// textureTransformBind 解決用
+                        mesh->setMaterial(toon->renderer->surface());
                         ++swapped;
 
                         // UV アニメーション材を登録 (update(dt) で uvOffset/uvRotPhase を更新)
@@ -1818,11 +1596,8 @@ void main() {
                                                     pit->second.uvScrollY, pit->second.uvRotSpeed});
                         }
 
-                        // outline (反転ハル) を重ねる。rim は MToon シェーダに統合済み。
-                        // surface と同じアルファ discard のため base map + alphaTest を渡す。
-                        if (pit->second.hasOutline) {
-                            addMToonOutline(mesh, makeOutlineMaterial(pit->second.outlineColor, pit->second.outlineWidth,
-                                                                     map.get(), mat0 ? mat0->alphaTest : 0.f));
+                        if (toon->params.hasOutline) {
+                            addMToonOutline(mesh, toon->renderer->outline());
                             ++outlined;
                         }
                         if (pit->second.hasRim) ++rimmed;
@@ -1836,19 +1611,15 @@ void main() {
             }
         }
 
-        // VRM 0.x MToon: VRM.materialProperties(shader=="VRM/MToon") を makeMToonMaterial へ。
+        // VRM 0.x MToon: VRM.materialProperties(shader=="VRM/MToon") を MToon マテリアルへ。
         // 0.x はテクスチャを index で持つので result->textures から解決する。matcap(_SphereAdd)対応。
         if (!isVrm1 && gltf.contains("extensions") && gltf["extensions"].contains("VRM") &&
             gltf["extensions"]["VRM"].contains("materialProperties") && gltf.contains("meshes")) {
             const auto& mps = gltf["extensions"]["VRM"]["materialProperties"];
             const auto& meshes = gltf["meshes"];
-            auto texAt = [&](int idx) -> threepp::Texture* {
+            auto texAt = [&](int idx) -> std::shared_ptr<threepp::Texture> {
                 auto it = result->textures.find(idx);
-                return it != result->textures.end() ? it->second.get() : nullptr;
-            };
-            auto keepTex = [&](int idx) {
-                auto it = result->textures.find(idx);
-                if (it != result->textures.end() && it->second) vrm->keepAliveTextures.push_back(it->second);
+                return it != result->textures.end() ? it->second : nullptr;
             };
             auto getFloat = [](const nlohmann::json& mp, const char* k, float def) {
                 const auto& fp = mp.contains("floatProperties") ? mp["floatProperties"] : nlohmann::json::object();
@@ -1878,7 +1649,7 @@ void main() {
                     if (meshIt == result->meshPrimitives.end() || !meshIt->second) continue;
                     auto mesh = meshIt->second;
 
-                    MToonShaderParams sp;
+                    MToonParams sp;
                     getVec(mp, "_Color", sp.litColor);
                     getVec(mp, "_ShadeColor", sp.shadeColor);
                     getVec(mp, "_EmissionColor", sp.emissive);
@@ -1891,19 +1662,11 @@ void main() {
                         sp.shadingToony = sToony;
                         sp.shadingShift = -sShift - (1.0f - sToony);
                     }
-                    const int mainTex = getTexIdx(mp, "_MainTex");
-                    sp.baseMap = texAt(mainTex);
-                    keepTex(mainTex);
-                    const int emiTex = getTexIdx(mp, "_EmissionMap");
-                    sp.emissiveMap = texAt(emiTex);
-                    keepTex(emiTex);
-                    const int bump = getTexIdx(mp, "_BumpMap");
-                    sp.normalMap = texAt(bump);
-                    keepTex(bump);
+                    sp.baseMap = texAt(getTexIdx(mp, "_MainTex"));
+                    sp.emissiveMap = texAt(getTexIdx(mp, "_EmissionMap"));
+                    sp.normalMap = texAt(getTexIdx(mp, "_BumpMap"));
                     sp.normalScale = getFloat(mp, "_BumpScale", 1.f);
-                    const int sphere = getTexIdx(mp, "_SphereAdd");
-                    sp.matcapMap = texAt(sphere);
-                    keepTex(sphere);
+                    sp.matcapMap = texAt(getTexIdx(mp, "_SphereAdd"));
                     threepp::Color rim{0.f, 0.f, 0.f};
                     getVec(mp, "_RimColor", rim);
                     if (rim.r + rim.g + rim.b > 0.01f) {
@@ -1919,24 +1682,21 @@ void main() {
                     else if (blendMode >= 1.5f)
                         sp.transparent = true;                       // alpha blend
 
-                    auto toon = makeMToonMaterial(sp);
-                    if (auto geo = mesh->geometry()) {
-                        if (geo->getMorphAttribute("position")) {
-                            toon->morphTargets = true;
-                            if (geo->getMorphAttribute("normal")) toon->morphNormals = true;
-                        }
-                    }
-                    mesh->setMaterial(toon);
-                    ++swapped;
                     // outline: _OutlineWidthMode(0=none) & width>0。0.x width は *0.01 スケール。
                     if (getFloat(mp, "_OutlineWidthMode", 0.f) > 0.5f) {
                         const float ow = getFloat(mp, "_OutlineWidth", 0.f);
                         if (ow > 0.f) {
-                            threepp::Color oc{0.f, 0.f, 0.f};
-                            getVec(mp, "_OutlineColor", oc);
-                            addMToonOutline(mesh, makeOutlineMaterial(oc, ow * 0.01f, sp.baseMap, sp.alphaTest));
-                            ++outlined;
+                            sp.hasOutline = true;
+                            getVec(mp, "_OutlineColor", sp.outlineColor);
+                            sp.outlineWidth = ow * 0.01f;
                         }
+                    }
+                    auto toon = createMToon(*vrm, std::move(sp), mesh);
+                    mesh->setMaterial(toon->renderer->surface());
+                    ++swapped;
+                    if (toon->params.hasOutline) {
+                        addMToonOutline(mesh, toon->renderer->outline());
+                        ++outlined;
                     }
                 }
             }
@@ -1946,7 +1706,7 @@ void main() {
 
         // morph target をレンダリングへ反映させる: morph 属性を持つ mesh の material に
         // morphTargets/morphNormals を立てる (threepp は既定 false のため表情が出ない)。
-        // overlay(outline/rim)は独自頂点シェーダの ShaderMaterial なので除外する。
+        // MToon (本体 / 輪郭線) は MToonParams.morphTargets で描画部が扱うので除外する。
         if (vrm->scene) {
             int morphMats = 0;
             vrm->scene->traverseType<threepp::Mesh>([&](threepp::Mesh& mesh) {
@@ -1954,7 +1714,7 @@ void main() {
                 if (!geo || geo->getMorphAttribute("position") == nullptr) return;
                 const bool hasNrm = geo->getMorphAttribute("normal") != nullptr;
                 for (auto& m : mesh.materials()) {
-                    if (!m || std::dynamic_pointer_cast<threepp::ShaderMaterial>(m)) continue;
+                    if (!m || vrm->findMToon(m.get())) continue;
                     if (auto mm = m->as<threepp::MaterialWithMorphTargets>()) {
                         mm->morphTargets = true;
                         if (hasNrm) mm->morphNormals = true;

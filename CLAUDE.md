@@ -31,7 +31,7 @@ The plugin has four layers:
 
 1. **threepp** (git submodule, `external/threepp/`): Pure C++ 3D library (fork at `wtnbgo/threepp`, branch `work_sdl3`). Uses `THREEPP_WITH_GENERIC` mode for custom rendering integration. GLES 化・GLTFLoader 露出・MToon 用の追加あり。
 2. **ncbind** (sibling directory `../ncbind`): C++ template library that bridges native C++ classes to Kirikiri's TJS2 scripting engine.
-3. **vrm** (`src/vrm/VRM.cpp` `src/vrm/VRM.hpp`): threepp の上に構築した VRM ランタイム (0.x/1.0 読込・humanoid・表情・視線・VRMA・springBone・node_constraint・MToon)。ncbind 非依存の純 C++。詳細は [`docs/vrm_support_status.md`](docs/vrm_support_status.md)。
+3. **vrm** (`src/vrm/VRM.cpp` `src/vrm/VRM.hpp`): threepp の上に構築した VRM ランタイム (0.x/1.0 読込・humanoid・表情・視線・VRMA・springBone・node_constraint・MToon)。ncbind 非依存の純 C++。詳細は [`docs/vrm_support_status.md`](docs/vrm_support_status.md)。MToon は描画に依存しない定義 `src/vrm/MToon.hpp` (`MToonMaterial` = `MToonParams` + 実行中の値 `MToonState` + 描画部の実体 `MToonRenderer`) と、GL 版の実装 `src/vrm/MToonGL.cpp` (GLSL の ShaderMaterial) に分かれている。表情の UV 移動・UV アニメーション・乗算色は `state` を書いて `sync()` する (uniform を名前で触らない)。
 4. **src/main.cpp**: The binding layer that registers 100+ threepp/VRM classes with ncbind macros for TJS2 access.
 
 ### Key Binding Patterns in src/main.cpp
@@ -86,7 +86,7 @@ VRMA アニメ(+hips ルートモーション)・揺れ物(springBone, center �
 絞った描画部を SDL_GPU で別に書く予定 (詳細は `docs/vrm_support_status.md` «GPU モード対応の方針»)。
 そのため GL 版を触るときも次を守ること:
 - `src/vrm/` から GL を直接呼ばない (GL は描画部とバインド層に閉じる。2026-11-27 時点で直接呼び出し無し)
-- MToon は «マテリアルの定義 (パラメーター)» と «GLSL の実装» を分けておく
+- MToon は «マテリアルの定義 (パラメーター)» と «GLSL の実装» を分けておく (2026-11-28 分離済み。GLSL や uniform を触るのは `MToonGL.cpp` だけにする)
 
 ### リポジトリ
 - 親 (`.`): VRM 実装 + ncbind バインド (`src/main.cpp`)。

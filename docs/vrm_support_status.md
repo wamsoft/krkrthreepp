@@ -145,6 +145,13 @@ GL 版の開発で今から守ること:
 
 - `src/vrm/` から GL を直接呼ばない (GL の呼び出しは描画部とバインド層 `src/main.cpp` に閉じる)
 - MToon は «マテリアルの定義 (パラメーター)» と «GLSL の実装» を分けておく
+  (2026-11-28 に分離済み: 定義 = `src/vrm/MToon.hpp` の `MToonMaterial` (`MToonParams` + 実行中の値
+  `MToonState`)、GL 版 = `src/vrm/MToonGL.cpp`。VRM ランタイムは uniform を名前で触らず、
+  `state` を書いて `sync()` する。分離前後で 9 通りの描画 (VRM 0.x / 1.0・表情の UV 移動・
+  UV アニメーション・乗算色・輪郭線) がバイト一致することを確認)
+
+既知: 同じ glTF material を複数の primitive が使うとき、textureTransformBind は最後に作った
+primitive の MToon にしか効かない (分離前からの挙動。`matByIdx` が material index ごとに 1 つしか持たない)
 
 ---
 
