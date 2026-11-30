@@ -87,13 +87,18 @@ VRMA アニメ(+hips ルートモーション)・揺れ物(springBone, center �
 そのため GL 版を触るときも次を守ること:
 - `src/vrm/` から GL を直接呼ばない (GL は描画部とバインド層に閉じる。2026-11-27 時点で直接呼び出し無し)
 - MToon は «マテリアルの定義 (パラメーター)» と «GLSL の実装» を分けておく (2026-11-28 分離済み。GLSL や uniform を触るのは `MToonGL.cpp` だけにする)
+- threepp の中核 + VRM ランタイムは GL 無しでもビルドできる状態を保つ。threepp (fork) の
+  `THREEPP_WITH_GL=OFF` でビルドする `test/nogl/` (単独の CMake プロジェクト、GL を使わない仮の MToon
+  描画部) で確認する。家庭用ゲーム機向けには RTTI (`-frtti`) が要る。`std::filesystem` の操作関数の
+  代わりは threepp の `utils/FileSystemCompat.hpp` (2026-11-30 確認。詳細は `docs/vrm_support_status.md`)
 
 ### リポジトリ
 - 親 (`.`): VRM 実装 + ncbind バインド (`src/main.cpp`)。
 - threepp fork (`external/threepp/`, branch `work_sdl3`): GLES 化 / GLTFLoader 露出・修正 / MToon 用の
   ShaderMaterial・MeshToonMaterial mixin 追加 / **morph テクスチャ化**(全モーフを RGBA32F
   テクスチャに詰め `gl_VertexID`+`texelFetch` で走査。旧 attribute 8 枠方式の「同時8モーフ」
-  上限を撤廃) 等。origin/work_sdl3 へ push 済 (履歴を rebase した場合は force push が必要)。
+  上限を撤廃) / GL 抜きビルド (`THREEPP_WITH_GL` / `THREEPP_NO_GL`) / `std::filesystem` 操作関数の
+  代用 (`src/threepp/utils/FileSystemCompat.hpp`、CMake のコンパイル試験 `THREEPP_HAS_FILESYSTEM_OPS`) 等。origin/work_sdl3 へ push 済 (履歴を rebase した場合は force push が必要)。
   - ⚠ **シェーダ chunk (`external/threepp/src/shaders/**/*.glsl`) を編集したら再 configure 必須**:
     `cmake/embed.cmake` が configure 時に `.glsl` を READ して生成ヘッダ (`build/*/generated/`)
     へ埋め込む。`cmake --build` だけでは古い生成ヘッダが使われ、コンパイル失敗が**黙殺**され

@@ -132,7 +132,7 @@ VRM 0.x / 1.0 の**読込・humanoid・表情・視線・アニメ(VRMA)・揺�
 | MSAA (縁 AA) | ✅ | `setSampleCount`。内部マルチサンプル FBO→resolve |
 | premultiplied 縁補正 | ✅ | gles.dll `unpremultiply`(opt-in) |
 | 吉里吉里レイヤ合成 | ✅ | dest.type=ltAlpha |
-| SDL_GPU (GPU モード) 版の描画 | ❌ | 方針決定済み・未着手 (2026-11-27)。下記 |
+| SDL_GPU (GPU モード) 版の描画 | ❌ | 方針決定済み・下地を整備中 (MToon 分離・GL 抜きビルド確認まで)。下記 |
 
 ### GPU モード対応の方針 (2026-11-27 決定)
 
@@ -149,6 +149,20 @@ GL 版の開発で今から守ること:
   `MToonState`)、GL 版 = `src/vrm/MToonGL.cpp`。VRM ランタイムは uniform を名前で触らず、
   `state` を書いて `sync()` する。分離前後で 9 通りの描画 (VRM 0.x / 1.0・表情の UV 移動・
   UV アニメーション・乗算色・輪郭線) がバイト一致することを確認)
+
+GL 抜きのビルド (2026-11-30 確認): threepp (fork) の `THREEPP_WITH_GL=OFF` で GLRenderer・`renderers/gl`・
+canvas・glad と GL 前提の部品 (CubeCamera / LidarSensor / Reflector / RendererFactory) を外せる
+(`THREEPP_NO_GL` が公開定義される)。`test/nogl/` は GL 抜き threepp + VRM ランタイム + GL を使わない仮の
+MToon 描画部をリンクする単独の CMake プロジェクトで、Windows では VRM 0.x / 1.0 を読んで 120 フレーム
+動かし、表情の UV 移動が描画部の `sync()` まで届くことを確認した。家庭用ゲーム機 2 機種の
+ツールチェーンでもビルドが通る (1 機種は実行ファイルまでリンク、もう 1 機種はアプリ側が用意する
+メモリ確保とエントリポイント以外は解決)。家庭用ゲーム機向けの注意:
+
+- threepp は `dynamic_cast` / `std::any` を使うので RTTI (`-frtti`) が要る (ツールチェーン既定が
+  `-fno-rtti` のことがある)
+- `std::filesystem` の操作関数 (`exists` 等) を持たない標準ライブラリがある。threepp の CMake が
+  判定し、無ければ `FileSystemCompat.hpp` の代用 (`ifstream` で存在確認) を使う。VRM はメモリから
+  読むので影響しない
 
 同じ glTF material を複数の primitive が使うとき、textureTransformBind が最後に作った primitive の
 MToon にしか効かなかった問題は 2026-11-29 に修正 (material index → 全 primitive の MToon を引くようにした)。
