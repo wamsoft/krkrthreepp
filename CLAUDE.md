@@ -81,10 +81,14 @@ VRMA アニメ(+hips ルートモーション)・揺れ物(springBone, center �
 参照に実装・検証。**機能ごとの詳細な対応状況は [`docs/vrm_support_status.md`](docs/vrm_support_status.md)**。
 未対応の主なもの: materialColorBind / VRMA 顔トラック / FirstPerson / scene ライティング(固定ライト)。
 
-### GPU モード (SDL_GPU) 対応の方針 (2026-11-27 決定・未着手)
+### GPU モード (SDL_GPU) 対応 (2026-11-27 方針決定・2026-12-01 試作)
 本体の GPU モードでも VRM を表示する。threepp の中核と VRM ランタイムは共通のまま、VRM / glTF 表示に
-絞った描画部を SDL_GPU で別に書く予定 (詳細は `docs/vrm_support_status.md` «GPU モード対応の方針»)。
-そのため GL 版を触るときも次を守ること:
+絞った描画部を SDL_GPU で別に書く (詳細は `docs/vrm_support_status.md` «GPU モード対応の方針» «SDL_GPU 版の描画部»)。
+試作は `src/gpu/VRMGpuRenderer.{hpp,cpp}` (吉里吉里非依存の `krkrvrm::GpuRenderer`) + `src/main.cpp` の
+`Threepp.GPURenderer` (CMake `KRKRTHREEPP_GPU`、SDL3 を使う本体の中では既定 ON・SDL3::SDL3 をリンク)。
+MToon は `findMToon(material)` でメッシュのマテリアルから引く (`registerMToon` で VRM 読み込み時に登録)。
+シェーダーは `src/gpu/shaders/` を gpushaderc.py でパックにした `.inc` (変えたら作り直す。手順は `CMakeLists.txt`)。
+GL 版を触るときも次を守ること:
 - `src/vrm/` から GL を直接呼ばない (GL は描画部とバインド層に閉じる。2026-11-27 時点で直接呼び出し無し)
 - MToon は «マテリアルの定義 (パラメーター)» と «GLSL の実装» を分けておく (2026-11-28 分離済み。GLSL や uniform を触るのは `MToonGL.cpp` だけにする)
 - threepp の中核 + VRM ランタイムは GL 無しでもビルドできる状態を保つ。threepp (fork) の

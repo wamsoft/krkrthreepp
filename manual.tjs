@@ -1848,6 +1848,61 @@ class Threepp {
 		function resetState();     // 状態をリセット
 	}
 
+	/**
+	 * SDL_GPU レンダラー (GPU モード用、試作)
+	 * @description 本体が GPU モード (SDL_GPU 版 Canvas のビルド) のときに、VRM / glTF を
+	 *   SDL_GPU で描く。呼び方は GLRenderer と同じで、GLCompositor.capture のコールバックの
+	 *   中で onBeginScene / render / onEndScene を呼ぶ (onBeginScene / onEndScene は何もしない)。
+	 *   VRM / glTF 表示向けの描画部で、MToon (輪郭線を含む)・スキニング・モーフ・表情の UV 移動・
+	 *   乗算色に対応する。MToon 以外のマテリアルは色・map・emissive だけを固定ライトで描く簡易表示で、
+	 *   シーンのライト・影・PBR は使わない。GPU モードでない本体では作れない (例外)。
+	 * @example
+	 *   if (Threepp.GPURenderer.isAvailable()) renderer = new Threepp.GPURenderer();
+	 *   else renderer = new Threepp.GLRenderer(adaptor, 800, 600);
+	 */
+	class GPURenderer {
+		function GPURenderer();
+
+		/** 本体が GPU モードか (GPURenderer を作れるか) */
+		static function isAvailable();
+
+		/**
+		 * いま描画中の Canvas の描画先 (GLCompositor.capture のコールバック中など) へ描く
+		 * @return 描けたら true
+		 */
+		function render(scene, camera);
+
+		/**
+		 * Texture / Offscreen (描画先にできるもの) へ直接描く
+		 * @return 描けたら true
+		 */
+		function renderTo(target, scene, camera);
+
+		/**
+		 * クリアカラーを設定 (autoClear が true のとき、描く前にこの色で消す)
+		 * @param color 色 (0xRRGGBB)
+		 * @param alpha アルファ値
+		 */
+		function setClearColor(color, alpha);
+		property autoClear;        // 描く前に消すか (既定 true。false なら描画先の内容の上に描く)
+
+		/**
+		 * MSAA のサンプル数 (1 / 2 / 4 / 8。使えない数は下げる。既定 1)
+		 * @description autoClear が false のときは使わない
+		 */
+		function setSampleCount(count);
+		property sampleCount;      // (読み取り専用) setSampleCount で指定した数
+
+		function onBeginScene(width, height); // GLRenderer との互換 (何もしない)
+		function onEndScene();     // GLRenderer との互換 (何もしない)
+		function setSize(width, height);      // GLRenderer との互換 (何もしない。大きさは描画先から決まる)
+		function dispose();        // GPU のリソース (メッシュ・テクスチャ・パイプライン) を手放す
+
+		property lastError;        // (読み取り専用) 直前の render の失敗理由
+		property drawCount;        // (読み取り専用) 直前の render の描画呼び出しの数 (輪郭線を含む)
+		property meshCount;        // (読み取り専用) 直前の render で描いたメッシュの数
+	}
+
 	// ============================================================
 	// 追加 Math クラス
 	// ============================================================

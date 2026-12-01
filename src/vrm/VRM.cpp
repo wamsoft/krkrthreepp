@@ -61,10 +61,52 @@ namespace krkrvrm {
             auto mt = std::make_shared<MToonMaterial>();
             mt->params = std::move(params);
             mt->renderer = createMToonRenderer(*mt);
+            registerMToon(mt);
             vrm.mtoonMaterials.push_back(mt);
             return mt;
         }
     }// namespace
+
+    // -----------------------------------------------------------------------
+    // threepp のマテリアル → MToon の対応表 (描画部が引く)
+    // -----------------------------------------------------------------------
+    namespace {
+        struct MToonRegEntry {
+            std::weak_ptr<MToonMaterial> mtoon;
+            bool outline = false;
+        };
+        std::unordered_map<const threepp::Material*, MToonRegEntry>& mtoonRegistry() {
+            static std::unordered_map<const threepp::Material*, MToonRegEntry> reg;
+            return reg;
+        }
+    }// namespace
+
+    void registerMToon(const std::shared_ptr<MToonMaterial>& mt) {
+        auto& reg = mtoonRegistry();
+        // 消えた MToon の項目を掃除する (マテリアルは MToon の描画部が持つので、MToon が消えれば
+        // マテリアルも消えている。同じアドレスに別のマテリアルができても古い項目は expired)
+        for (auto it = reg.begin(); it != reg.end();) {
+            if (it->second.mtoon.expired()) it = reg.erase(it);
+            else ++it;
+        }
+        if (!mt || !mt->renderer) return;
+        if (auto s = mt->renderer->surface()) reg[s.get()] = {mt, false};
+        if (auto o = mt->renderer->outline()) reg[o.get()] = {mt, true};
+    }
+
+    std::shared_ptr<MToonMaterial> findMToon(const threepp::Material* m, bool* isOutline) {
+        if (!m) return nullptr;
+        auto& reg = mtoonRegistry();
+        auto it = reg.find(m);
+        if (it == reg.end()) return nullptr;
+        auto mt = it->second.mtoon.lock();
+        if (!mt || !mt->owns(m)) {
+            reg.erase(it);
+            return nullptr;
+        }
+        if (isOutline) *isOutline = it->second.outline;
+        return mt;
+    }
 
     // -----------------------------------------------------------------------
     // VRMHumanoid

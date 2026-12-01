@@ -92,4 +92,11 @@ namespace krkrvrm {
     /// 描画部の実体を作る (今は GL 版 = MToonGL.cpp)
     std::unique_ptr<MToonRenderer> createMToonRenderer(const MToonMaterial& m);
 
+    /// MToon を対応表に載せる (VRM の読み込みが呼ぶ。surface / outline のマテリアルから引けるようにする)
+    void registerMToon(const std::shared_ptr<MToonMaterial>& mt);
+
+    /// threepp のマテリアル (MToon の surface / outline) から MToon を引く。MToon でなければ nullptr。
+    /// GL 以外の描画部 (SDL_GPU 版) がメッシュのマテリアルから params / state を読むのに使う
+    std::shared_ptr<MToonMaterial> findMToon(const threepp::Material* m, bool* isOutline = nullptr);
+
 }// namespace krkrvrm

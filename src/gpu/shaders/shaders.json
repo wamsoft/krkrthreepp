@@ -1,0 +1,6 @@
+{
+  "programs": [
+    { "name": "mtoon",   "vs": "vrm.vert", "fs": "mtoon.frag" },
+    { "name": "outline", "vs": "vrm.vert", "fs": "outline.frag" }
+  ]
+}

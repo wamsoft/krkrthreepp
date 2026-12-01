@@ -2829,6 +2829,135 @@ NCB_METHOD_PROXY(setShadowMapNeedsUpdate,GLRenderer_setShadowMapNeedsUpdate);
 };
 
 // ======================================================================
+// GPURenderer (GPU モード = 本体の SDL_GPU 版 Canvas で VRM / glTF を描く)
+// ======================================================================
+// 描画部は src/gpu/VRMGpuRenderer.cpp (吉里吉里に依存しない)。ここは本体の «プラグインへ GPU を
+// 渡す口» (TVPGpuGetDevice 等) で描画先とコマンドバッファを借りて渡すだけ。
+// GLRenderer と同じ呼び方 (onBeginScene / render / onEndScene / setClearColor) で使える:
+//   GLCompositor.capture(layer, function(self) {
+//       self.renderer.onBeginScene(w, h);     // 何もしない (GLRenderer との互換)
+//       self.renderer.render(self.scene, self.camera);   // いま描画中の Canvas の描画先へ
+//       self.renderer.onEndScene();
+//   }, this, 0);
+//   renderer.renderTo(offscreen, scene, camera);        // Texture / Offscreen へ直接
+// GPU モードでない本体 (GL 版 / WINVER) では作れない (Threepp.GPURenderer.isAvailable() が false)。
+#if defined(KRKRTHREEPP_GPU) && defined(TVP_HAS_GPU_PLUGIN_API)
+#include "VRMGpuRenderer.hpp"
+
+class GPURendererWrapper {
+	std::unique_ptr<krkrvrm::GpuRenderer> renderer;
+	int sampleCount = 1;
+
+	krkrvrm::GpuRenderer& get() {
+		SDL_GPUDevice *dev = (SDL_GPUDevice *)TVPGpuGetDevice();
+		if (!dev) TVPThrowExceptionMessage(TJS_W("GPURenderer: GPU モードの本体ではありません"));
+		if (!renderer || renderer->device() != dev) {
+			const bool autoClear = renderer ? renderer->autoClear : true;
+			const Color cc = renderer ? renderer->clearColor : Color(0, 0, 0);
+			const float ca = renderer ? renderer->clearAlpha : 0.f;
+			renderer = std::make_unique<krkrvrm::GpuRenderer>(dev, (SDL_GPUShaderFormat)TVPGpuGetShaderFormats());
+			renderer->autoClear = autoClear;
+			renderer->clearColor = cc;
+			renderer->clearAlpha = ca;
+			renderer->setSampleCount(sampleCount);
+		}
+		return *renderer;
+	}
+
+public:
+	GPURendererWrapper() { get(); }
+
+	static bool isAvailable() { return TVPGpuGetDevice() != nullptr; }
+
+	bool draw(const tTVPGpuTextureInfo &info, tTJSVariant sceneV, tTJSVariant cameraV) {
+		if (!(info.flags & TVP_GPU_TEXTURE_RENDER_TARGET)) {
+			TVPAddLog(TJS_W("GPURenderer: 描画先にできないテクスチャです"));
+			return false;
+		}
+		auto scene = ThreeExtractObject3D(sceneV);
+		auto camera = ThreeExtractCamera(cameraV);
+		if (!scene || !camera) return false;
+		krkrvrm::GpuRenderer &r = get();
+		krkrvrm::GpuRenderer::Target t;
+		t.texture = (SDL_GPUTexture *)info.texture;
+		t.format = (SDL_GPUTextureFormat)info.format;
+		t.width = info.width;
+		t.height = info.height;
+		t.memoryWidth = info.memoryWidth;
+		t.memoryHeight = info.memoryHeight;
+		SDL_GPUCommandBuffer *cmd = (SDL_GPUCommandBuffer *)TVPGpuBeginExternal();
+		if (!cmd) return false;
+		bool ok = false;
+		try {
+			ok = r.render(cmd, t, *scene, *camera);
+		} catch (const std::exception &e) {
+			TVPGpuEndExternal();
+			TVPThrowExceptionMessage((ttstr(TJS_W("GPURenderer: ")) + ttstr(e.what())).c_str());
+		}
+		TVPGpuEndExternal();
+		if (!ok && !r.lastError().empty())
+			TVPAddLog(ttstr(TJS_W("GPURenderer: ")) + ttstr(r.lastError().c_str()));
+		return ok;
+	}
+
+	bool render(tTJSVariant sceneV, tTJSVariant cameraV) {
+		tTVPGpuTextureInfo info = {};
+		info.size = sizeof(info);
+		if (!TVPGpuGetCurrentTarget(&info)) {
+			TVPAddLog(TJS_W("GPURenderer.render: 描画中の Canvas がありません (GLCompositor.capture のコールバックの中で呼ぶ)"));
+			return false;
+		}
+		return draw(info, sceneV, cameraV);
+	}
+
+	bool renderTo(tTJSVariant target, tTJSVariant sceneV, tTJSVariant cameraV) {
+		tTVPGpuTextureInfo info = {};
+		info.size = sizeof(info);
+		if (!TVPGpuGetTextureInfo(&target, &info)) {
+			TVPAddLog(TJS_W("GPURenderer.renderTo: GPU のテクスチャではありません"));
+			return false;
+		}
+		return draw(info, sceneV, cameraV);
+	}
+
+	void setClearColor(unsigned int hex, float alpha) {
+		get().clearColor = Color(hex);
+		get().clearAlpha = alpha;
+	}
+	bool getAutoClear() { return get().autoClear; }
+	void setAutoClear(bool v) { get().autoClear = v; }
+	void setSampleCount(int n) { sampleCount = n; get().setSampleCount(n); }
+	int getSampleCount() { return sampleCount; }
+	// GLRenderer との互換 (GPU 版では何もしない。大きさは描画先から決まる)
+	void onBeginScene(int, int) {}
+	void onEndScene() {}
+	void setSize(int, int) {}
+	void dispose() { if (renderer) renderer->releaseResources(); }
+	ttstr getLastError() { return renderer ? ttstr(renderer->lastError().c_str()) : ttstr(); }
+	int getDrawCount() { return renderer ? renderer->lastStats().draws : 0; }
+	int getMeshCount() { return renderer ? renderer->lastStats().meshes : 0; }
+};
+
+NCB_REGISTER_SUBCLASS(GPURendererWrapper) {
+	NCB_CONSTRUCTOR(());
+	NCB_METHOD(isAvailable);
+	NCB_METHOD(render);
+	NCB_METHOD(renderTo);
+	NCB_METHOD(setClearColor);
+	NCB_PROPERTY(autoClear, getAutoClear, setAutoClear);
+	NCB_METHOD(setSampleCount);
+	NCB_PROPERTY_RO(sampleCount, getSampleCount);
+	NCB_METHOD(onBeginScene);
+	NCB_METHOD(onEndScene);
+	NCB_METHOD(setSize);
+	NCB_METHOD(dispose);
+	NCB_PROPERTY_RO(lastError, getLastError);
+	NCB_PROPERTY_RO(drawCount, getDrawCount);
+	NCB_PROPERTY_RO(meshCount, getMeshCount);
+};
+#endif
+
+// ======================================================================
 // VRM (Phase 0) — vrm/VRM.hpp の VRMLoader / VRM を TJS に公開
 // ======================================================================
 
@@ -5977,6 +6106,9 @@ NCB_REGISTER_CLASS(Threepp)
 
 	// ====== Renderers ======
 	THREE_SUBCLASS(GLRenderer);
+#if defined(KRKRTHREEPP_GPU) && defined(TVP_HAS_GPU_PLUGIN_API)
+	NCB_SUBCLASS(GPURenderer, GPURendererWrapper);
+#endif
 
 	// ====== VRM (Phase 0/1) ======
 	THREE_SUBCLASS(VRMLoader);

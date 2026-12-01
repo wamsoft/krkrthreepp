@@ -132,7 +132,7 @@ VRM 0.x / 1.0 の**読込・humanoid・表情・視線・アニメ(VRMA)・揺�
 | MSAA (縁 AA) | ✅ | `setSampleCount`。内部マルチサンプル FBO→resolve |
 | premultiplied 縁補正 | ✅ | gles.dll `unpremultiply`(opt-in) |
 | 吉里吉里レイヤ合成 | ✅ | dest.type=ltAlpha |
-| SDL_GPU (GPU モード) 版の描画 | ❌ | 方針決定済み・下地を整備中 (MToon 分離・GL 抜きビルド確認まで)。下記 |
+| SDL_GPU (GPU モード) 版の描画 | 🟡 | 試作 (2026-12-01): `Threepp.GPURenderer` (`src/gpu/`)。MToon・輪郭線・スキニング・モーフ・表情の UV 移動・乗算色。MToon 以外は固定ライトの簡易表示。下記 |
 
 ### GPU モード対応の方針 (2026-11-27 決定)
 
@@ -163,6 +163,33 @@ MToon 描画部をリンクする単独の CMake プロジェクトで、Windows
 - `std::filesystem` の操作関数 (`exists` 等) を持たない標準ライブラリがある。threepp の CMake が
   判定し、無ければ `FileSystemCompat.hpp` の代用 (`ifstream` で存在確認) を使う。VRM はメモリから
   読むので影響しない
+
+### SDL_GPU 版の描画部 (2026-12-01 試作)
+
+`src/gpu/VRMGpuRenderer.{hpp,cpp}` (`krkrvrm::GpuRenderer`、吉里吉里に依存しない) が SDL_GPU で描き、
+`src/main.cpp` の `Threepp.GPURenderer` が本体の «プラグインへ GPU を渡す口» で描画先とコマンドバッファを
+借りて渡す。CMake の `KRKRTHREEPP_GPU` (SDL3 を使う本体の中でビルドするとき既定 ON) で組み込み、GL 版と
+同じ DLL に両方が入る (GPU モードでない本体では `Threepp.GPURenderer.isAvailable()` が false)。
+
+- 呼び方は `GLRenderer` と同じ: `GLCompositor.capture` のコールバックの中で `onBeginScene` / `render(scene, camera)` /
+  `onEndScene` (前後は何もしない)。Texture / Offscreen へ直接描く `renderTo(target, scene, camera)` もある (未確認)。
+  `setClearColor` / `autoClear` / `setSampleCount` (MSAA。`autoClear` が false のときは使わない)、確認用に
+  `drawCount` / `meshCount` / `lastError`。`data/viewer.tjs` は GPU モードなら自動でこちらを使う
+- 描くもの: MToon (`findMToon` でメッシュのマテリアルから `MToonMaterial` を引き、`params` / `state` を
+  シェーダーへ渡す。GL 版 `MToonGL.cpp` と同じ計算・同じ固定キーライト) と輪郭線 (反転ハル)。
+  スキニングは `bindMatrixInverse * boneMatrix * bindMatrix` をストレージバッファで渡し、モーフは
+  influence が変わったときだけ CPU で頂点へ適用して転送する。不透明 → 半透明 (奥から) の順
+- MToon 以外のマテリアルは色・map・emissive だけの簡易表示 (固定ライト。MeshBasicMaterial は陰影なし)。
+  シーンのライト・PBR (metalness / roughness)・影・環境マップは使わない
+- シェーダーは `src/gpu/shaders/` の `#version 450` を gpushaderc.py で SPIR-V / DXIL のパック
+  (`VRMGpuShaders.inc` / `VRMGpuShadersDXIL.inc`) にしたもの。作り直し方は `CMakeLists.txt` のコメント
+- 確認 (Windows、GPU モードの本体): 分離確認と同じ 9 通り (VRM 0.x / 1.0・表情・乗算色・90 フレームの
+  アニメーション) を GL 版と並べて見比べ、MToon の部分は同じ見た目。表情の UV 移動 (背中側の
+  画面の顔) と VRMA のアニメーション付きの viewer も確認。Vulkan と D3D12 の結果は画素差 1 以内。
+  GPU の描画部を組み込んだ GL 版の DLL で、GL 版の 9 通りが変更前とバイト一致
+- 未対応・未確認: `renderTo`、家庭用ゲーム機 (静的リンク・機種専用形式のシェーダー)、macOS (MSL)、
+  materialColorBind、毎フレームの速度 (`GLCompositor.capture` は読み戻すので遅い。毎フレーム動かす
+  表示は Offscreen + `drawTexture` の形が向く)、同じ BufferGeometry をモーフの違う複数メッシュで共有する場合
 
 同じ glTF material を複数の primitive が使うとき、textureTransformBind が最後に作った primitive の
 MToon にしか効かなかった問題は 2026-11-29 に修正 (material index → 全 primitive の MToon を引くようにした)。

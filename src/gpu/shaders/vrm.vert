@@ -1,0 +1,49 @@
+#version 450
+// VRM の SDL_GPU 版描画部: 頂点シェーダー (MToon 本体と輪郭線で共通)
+//   スキニングは骨の行列 (bindMatrixInverse * boneMatrix * bindMatrix を CPU で済ませたもの) を
+//   ストレージバッファで受ける。モーフは CPU で頂点へ適用済み。
+//   輪郭線は GL 版 (MToonGL.cpp) と同じく、オブジェクト空間で法線方向へ押し出す。
+layout(location = 0) in vec3 a_pos;
+layout(location = 1) in vec3 a_nrm;
+layout(location = 2) in vec2 a_uv;
+layout(location = 3) in vec4 a_skinIndex;
+layout(location = 4) in vec4 a_skinWeight;
+
+layout(location = 0) out vec2 v_uv;
+layout(location = 1) out vec3 v_nrm;      // view 空間
+layout(location = 2) out vec3 v_viewPos;  // -mvPosition.xyz
+
+layout(std430, set = 0, binding = 0) readonly buffer Bones {
+	mat4 bones[];
+};
+
+layout(set = 1, binding = 0, std140) uniform VSParams {
+	mat4 u_modelView;
+	mat4 u_proj;        // 深度は 0..1 に直したもの
+	mat4 u_normalMat;   // 左上 3x3 が normalMatrix
+	vec4 u_params;      // x=スキニング有り y=輪郭線 z=輪郭線の幅 (オブジェクト空間)
+};
+
+void main()
+{
+	vec4 pos = vec4(a_pos, 1.0);
+	vec3 nrm = a_nrm;
+	if (u_params.x > 0.5) {
+		mat4 m = bones[int(a_skinIndex.x)] * a_skinWeight.x
+		       + bones[int(a_skinIndex.y)] * a_skinWeight.y
+		       + bones[int(a_skinIndex.z)] * a_skinWeight.z
+		       + bones[int(a_skinIndex.w)] * a_skinWeight.w;
+		pos = m * pos;
+		nrm = mat3(m) * nrm;
+	}
+	if (u_params.y > 0.5) {
+		vec3 tN = mat3(u_normalMat) * nrm;
+		pos.xyz += u_params.z * length(tN) * nrm;
+	}
+	vec4 mv = u_modelView * pos;
+	v_uv = a_uv;
+	v_viewPos = -mv.xyz;
+	v_nrm = normalize(mat3(u_normalMat) * nrm);
+	gl_Position = u_proj * mv;
+	if (u_params.y > 0.5) gl_Position.z += 1e-6 * gl_Position.w;
+}

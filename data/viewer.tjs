@@ -23,6 +23,8 @@
  *   O          … override デモ (happy+blink+aa ⇔ blink単体 をトグル)
  *   Enter      … 現在の画面を shot.png へ保存
  *
+ * GPU モードの本体 (SDL_GPU 版 Canvas のビルド) では Threepp.GPURenderer で描く。
+ *
  * ※ ファイルドロップ (Window.onFileDrop) は現状 WINVER ビルドのみ対応
  *   (SDL 側にドロップイベントの配線が無い)。SDL では起動オプションで指定する。
  */
@@ -93,7 +95,17 @@ class VRMViewer extends Window
         // 生成時のコンテキストがそのまま使われるので makeCurrent 後に生成する
         adaptor = makeGLAdaptor(this, SCREEN_W, SCREEN_H);
         adaptor.makeCurrent();
-        renderer = new Threepp.GLRenderer(adaptor, SCREEN_W, SCREEN_H);
+        // GPU モードの本体 (SDL_GPU 版 Canvas) では SDL_GPU の描画部 (GPURenderer) を使う。
+        // 呼び方は GLRenderer と同じ (onBeginScene / render / onEndScene を capture の中で呼ぶ)。
+        // GPURenderer は VRM / glTF 表示向けの描画部で、MToon 以外のマテリアルは固定ライトの
+        // 簡易表示 (シーンのライトは使わない)
+        if (typeof Threepp.GPURenderer != "undefined" && Threepp.GPURenderer.isAvailable()) {
+            renderer = new Threepp.GPURenderer();
+            renderer.setSampleCount(4);
+            Debug.message("renderer: GPURenderer (SDL_GPU)");
+        } else {
+            renderer = new Threepp.GLRenderer(adaptor, SCREEN_W, SCREEN_H);
+        }
         renderer.setClearColor(0x000000, 0.0);
 
         scene  = new Threepp.Scene();

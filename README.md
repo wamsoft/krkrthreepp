@@ -165,6 +165,7 @@ three.js 相当のシーングラフ/ジオメトリ/マテリアル/ライテ�
 | クラス名 | 説明 |
 |---------|------|
 | `GLRenderer` | OpenGLレンダラー (MSAA `setSampleCount`、`onBeginScene`/`onEndScene` でホスト GL 連携) |
+| `GPURenderer` | SDL_GPU レンダラー (本体の GPU モード用・試作。VRM / glTF 表示向け。呼び方は `GLRenderer` と同じ) |
 
 ### VRM クラス
 VRoid/VRM アバター (0.x・1.0 両対応)。読み込み・humanoid リグ・表情・視線・VRMA アニメ・
