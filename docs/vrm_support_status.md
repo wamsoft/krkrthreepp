@@ -164,6 +164,21 @@ MToon 描画部をリンクする単独の CMake プロジェクトで、Windows
   判定し、無ければ `FileSystemCompat.hpp` の代用 (`ifstream` で存在確認) を使う。VRM はメモリから
   読むので影響しない
 
+プラグインの GL 抜きビルド (2026-12-02): CMake の `KRKRTHREEPP_GL` (本体が `KRKRZ_USE_OPENGL=OFF` のとき
+既定 OFF) を OFF にすると、threepp を `THREEPP_WITH_GL=OFF` でビルドし、`Threepp.GLRenderer` と `Reflector` を
+出さず、MToon の実体は GL を使わない `src/vrm/MToonNoGL.cpp` になる (GPU 版の描画部は `params` / `state` を
+直接読むので、threepp のマテリアルは透明・不透明度・面の向き・モーフの設定だけを運ぶ)。GL の無い本体
+(家庭用ゲーム機、Windows の GPU モード専用ビルド) ではこれで GPU 版だけのプラグインになる。
+
+- Windows の GPU モード専用ビルドで、GL 込みと GL 抜きのプラグインの GPU 描画 5 通り (VRM 0.x / 1.0・
+  表情・輪郭線) がバイト一致
+- 家庭用ゲーム機 (PS5) の本体へ静的プラグインとして組み込み、実機で表示を確認 (2026-12-02)。シェーダーは
+  機種専用形式のパックがビルド時に作られ、デバイスは PRIVATE で描く。VRM 0.x / 1.0・表情・輪郭線の 3 通りを
+  `GLCompositor.capture` で読み戻し、Windows (Vulkan) と 4 画素おきに比べて 25600 点中の差は縁の 1〜4 点だけ
+- 静的リンクでは他のライブラリと名前がぶつかりうる: threepp の stb_image は `STB_IMAGE_STATIC` で
+  `ImageLoader.cpp` の中に閉じた (`RGBELoader.cpp` はラッパー経由)。同じく stb_image を抱える別の
+  静的プラグインと同居したときに重複定義になっていた
+
 ### SDL_GPU 版の描画部 (2026-12-01 試作)
 
 `src/gpu/VRMGpuRenderer.{hpp,cpp}` (`krkrvrm::GpuRenderer`、吉里吉里に依存しない) が SDL_GPU で描き、
@@ -206,7 +221,9 @@ MToon 描画部をリンクする単独の CMake プロジェクトで、Windows
 - 家庭用ゲーム機 2 機種のツールチェーンで描画部 (`VRMGpuRenderer.cpp`) のコンパイルを確認 (2026-12-02。
   リンク・実機は未確認)。SPIR-V を使う機種は今のパックのまま、PRIVATE の機種は上の機種専用形式のパック
   (機種のコンパイラで 2 組とも変換できることと、それを組み込んだ描画部のコンパイルまで確認)
-- 未対応・未確認: 家庭用ゲーム機の実機 (静的リンク・機種側のビルドへの組み込み)、macOS (MSL)、
+- 家庭用ゲーム機 (PS5) の本体へ組み込み (静的プラグイン・GL 抜き・機種専用形式のシェーダー)、実機で
+  Windows と同じ画になることを確認 (2026-12-02。上の «プラグインの GL 抜きビルド»)
+- 未対応・未確認: もう 1 機種 (SPIR-V) の実機、家庭用ゲーム機での速度、macOS (MSL)、
   materialColorBind、同じ BufferGeometry をモーフの違う複数メッシュで共有する場合
 
 同じ glTF material を複数の primitive が使うとき、textureTransformBind が最後に作った primitive の

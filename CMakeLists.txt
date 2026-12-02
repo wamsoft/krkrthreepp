@@ -20,7 +20,26 @@ option(THREEPP_WITH_GENERIC "Build with Generic frontend (user-provided interfac
 # ON のままだと make install で include/threepp や threepp.lib が bin/ に混入する)
 option(THREEPP_INSTALL "Generate threepp install rules" OFF)
 
+# GL 版の描画 (Threepp.GLRenderer と MToon の GLSL)。GL を使わない本体 (KRKRZ_USE_OPENGL=OFF:
+# 家庭用ゲーム機や Windows の GPU モード専用ビルド) では既定 OFF にして、threepp も GL 抜き
+# (THREEPP_WITH_GL=OFF) でビルドする。そのときの描画は GPU 版 (Threepp.GPURenderer) だけになる
+if (DEFINED KRKRZ_USE_OPENGL AND NOT KRKRZ_USE_OPENGL)
+    set(_KRKRTHREEPP_GL_DEFAULT OFF)
+else ()
+    set(_KRKRTHREEPP_GL_DEFAULT ON)
+endif ()
+option(KRKRTHREEPP_GL "Build the OpenGL renderer (Threepp.GLRenderer)" ${_KRKRTHREEPP_GL_DEFAULT})
+set(THREEPP_WITH_GL ${KRKRTHREEPP_GL} CACHE BOOL "Build threepp with the OpenGL renderer" FORCE)
+if (KRKRTHREEPP_GL)
+    # threepp は GL 抜きのとき THREEPP_WITH_GENERIC をキャッシュに OFF で書くので、GL 込みへ戻すときは戻す
+    set(THREEPP_WITH_GENERIC ON CACHE BOOL "Build with Generic frontend (user-provided interface)" FORCE)
+endif ()
+
 add_subdirectory(external/threepp)
+if (NOT MSVC)
+    # threepp は dynamic_cast / std::any を使うので RTTI が要る (家庭用ゲーム機は -fno-rtti が既定のことがある)
+    target_compile_options(threepp PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-frtti>)
+endif ()
 
 # VRM ロード検証用スタンドアロン exe (GLES/kirikiri 不要)。既定 OFF。
 option(BUILD_VRM_SMOKE_TEST "Build standalone VRM load smoke test" OFF)
@@ -51,8 +70,12 @@ option(KRKRTHREEPP_GPU "Build the SDL_GPU renderer (Threepp.GPURenderer)" ${_KRK
 set(KRKRTHREEPP_SOURCES
     src/main.cpp
     src/LicensesGen.cpp
-    src/vrm/VRM.cpp
-    src/vrm/MToonGL.cpp)
+    src/vrm/VRM.cpp)
+if (KRKRTHREEPP_GL)
+    list(APPEND KRKRTHREEPP_SOURCES src/vrm/MToonGL.cpp)
+else ()
+    list(APPEND KRKRTHREEPP_SOURCES src/vrm/MToonNoGL.cpp)
+endif ()
 set(KRKRTHREEPP_DEFINITIONS USE_VRMC_VRM_1_0)
 set(KRKRTHREEPP_LIBRARIES threepp)
 if (KRKRTHREEPP_GPU)
@@ -65,10 +88,18 @@ endif ()
 # ビルドが機種のコンパイラのコマンドを渡す (gpushaderc.py の --hlsl-compile-vs / -fs と同じ書式。
 # {in} が HLSL、{out} が出力)。両方渡すとビルド時に VRMGpuShadersPrivate.inc を作って組み込み、
 # デバイスが PRIVATE を受け付けるときはそれを使う。要 Python と Vulkan SDK の glslang / spirv-cross。
-set(KRKRTHREEPP_GPU_PRIVATE_VS_CMD "" CACHE STRING "shader compiler command for SDL_GPU PRIVATE vertex shaders ({in} / {out})")
-set(KRKRTHREEPP_GPU_PRIVATE_FS_CMD "" CACHE STRING "shader compiler command for SDL_GPU PRIVATE fragment shaders ({in} / {out})")
+# 親のビルドが普通の変数で渡したときはそれを使う (このファイルの cmake_minimum_required では CMP0126 が
+# OLD なので、キャッシュ変数を作るとき同名の普通の変数が消える。だから定義済みならキャッシュを作らない)
+if (NOT DEFINED KRKRTHREEPP_GPU_PRIVATE_VS_CMD)
+    set(KRKRTHREEPP_GPU_PRIVATE_VS_CMD "" CACHE STRING "shader compiler command for SDL_GPU PRIVATE vertex shaders ({in} / {out})")
+endif ()
+if (NOT DEFINED KRKRTHREEPP_GPU_PRIVATE_FS_CMD)
+    set(KRKRTHREEPP_GPU_PRIVATE_FS_CMD "" CACHE STRING "shader compiler command for SDL_GPU PRIVATE fragment shaders ({in} / {out})")
+endif ()
 # 本体の gpushaderc.py。既定は krkrz_dev の配置 (src/core)。本体を別の場所に置くビルドはコマンドと一緒に渡す
-set(KRKRTHREEPP_GPUSHADERC "${CMAKE_SOURCE_DIR}/src/core/common/visual/gpu/gpushaderc.py" CACHE FILEPATH "gpushaderc.py of the engine")
+if (NOT DEFINED KRKRTHREEPP_GPUSHADERC)
+    set(KRKRTHREEPP_GPUSHADERC "${CMAKE_SOURCE_DIR}/src/core/common/visual/gpu/gpushaderc.py" CACHE FILEPATH "gpushaderc.py of the engine")
+endif ()
 if (KRKRTHREEPP_GPU AND KRKRTHREEPP_GPU_PRIVATE_VS_CMD AND KRKRTHREEPP_GPU_PRIVATE_FS_CMD)
     if (NOT EXISTS "${KRKRTHREEPP_GPUSHADERC}")
         message(FATAL_ERROR "krkrthreepp: gpushaderc.py not found (${KRKRTHREEPP_GPUSHADERC}). Set KRKRTHREEPP_GPUSHADERC.")
@@ -113,3 +144,6 @@ krkrz_plugin(krkrthreepp
     LIBRARIES
         ${KRKRTHREEPP_LIBRARIES}
 )
+if (NOT MSVC)
+    target_compile_options(krkrthreepp PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-frtti>)
+endif ()

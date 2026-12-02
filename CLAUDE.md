@@ -90,6 +90,10 @@ MToon は `findMToon(material)` でメッシュのマテリアルから引く (`
 シェーダーは `src/gpu/shaders/` を gpushaderc.py でパックにした `.inc` (変えたら作り直す。手順は `CMakeLists.txt`)。
 機種専用形式 (SDL_GPU の PRIVATE) のパックは機種側のビルドが `KRKRTHREEPP_GPU_PRIVATE_VS_CMD` / `_FS_CMD` を渡してビルド時に作る
 (リポジトリには入れない)。ストレージバッファの行列は `vec4` の配列で読む (機種のコンパイラが行列の `asfloat` を通さない)。
+GL の無い本体 (`KRKRZ_USE_OPENGL=OFF` = 家庭用ゲーム機・Windows の GPU モード専用ビルド) では CMake の `KRKRTHREEPP_GL` が
+既定 OFF になり、threepp を GL 抜きでビルドして `GLRenderer` / `Reflector` を出さず、MToon の実体は `src/vrm/MToonNoGL.cpp`
+(GPU 版が読む設定だけを持つ) になる。`main.cpp` で GL を使う部分は `#ifndef THREEPP_NO_GL` で囲むこと。
+確認は `build/x64-windows-gpu` (本体が GL 抜きなのでこの形でビルドされる)。PS5 実機でも表示確認済み (2026-12-02)。
 GL 版を触るときも次を守ること:
 - `src/vrm/` から GL を直接呼ばない (GL は描画部とバインド層に閉じる。2026-11-27 時点で直接呼び出し無し)
 - MToon は «マテリアルの定義 (パラメーター)» と «GLSL の実装» を分けておく (2026-11-28 分離済み。GLSL や uniform を触るのは `MToonGL.cpp` だけにする)

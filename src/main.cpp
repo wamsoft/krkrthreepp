@@ -7,7 +7,9 @@
 #include "layerExBase.hpp"   // ファイル名どおりの綴り (Linux は大小文字を区別する)
 #include "vrm/VRM.hpp"
 #include <nlohmann/json.hpp>   // Web API 用 JSON ダンプ (treeJson / expressionListJson 等)
+#ifndef THREEPP_NO_GL
 #include <glad/glad.h>   // onEndScene のホスト向け GL ステート復帰で使用
+#endif
 #include <vector>
 #include <memory>
 #include <cstdint>
@@ -84,7 +86,9 @@
 #include <threepp/objects/SkinnedMesh.hpp>
 #include <threepp/objects/Sky.hpp>
 #include <threepp/objects/Water.hpp>
-#include <threepp/objects/Reflector.hpp>
+#ifndef THREEPP_NO_GL
+#include <threepp/objects/Reflector.hpp>   // 描画結果を読むので GL 版のみ
+#endif
 
 // Curves
 #include <threepp/extras/core/Curve.hpp>
@@ -2675,6 +2679,7 @@ NCB_THREE_METHOD(getElapsedTime);
 NCB_THREE_METHOD(getDelta);
 };
 
+#ifndef THREEPP_NO_GL   // GL 抜き (家庭用ゲーム機など GL の無い本体) では GLRenderer を出さない
 // ======================================================================
 // GLRenderer
 // ======================================================================
@@ -2827,6 +2832,7 @@ NCB_METHOD_PROXY(setShadowMapType,       GLRenderer_setShadowMapType);
 NCB_METHOD_PROXY(setShadowMapAutoUpdate, GLRenderer_setShadowMapAutoUpdate);
 NCB_METHOD_PROXY(setShadowMapNeedsUpdate,GLRenderer_setShadowMapNeedsUpdate);
 };
+#endif // THREEPP_NO_GL
 
 // ======================================================================
 // GPURenderer (GPU モード = 本体の SDL_GPU 版 Canvas で VRM / glTF を描く)
@@ -4980,6 +4986,7 @@ Factory(WaterFactory);
 
 };
 
+#ifndef THREEPP_NO_GL
 // ======================================================================
 // Reflector
 // ======================================================================
@@ -5009,6 +5016,7 @@ NCB_REGISTER_THREE_SUBCLASS(Reflector)
 Factory(ReflectorFactory);
 
 };
+#endif // THREEPP_NO_GL
 
 // ======================================================================
 // LineCurve (2D)
@@ -6093,7 +6101,9 @@ NCB_REGISTER_CLASS(Threepp)
 	THREE_SUBCLASS(SkinnedMesh);
 	THREE_SUBCLASS(Sky);
 	THREE_SUBCLASS(Water);
+#ifndef THREEPP_NO_GL
 	THREE_SUBCLASS(Reflector);
+#endif
 
 	// ====== Helpers ======
 	THREE_SUBCLASS(AxesHelper);
@@ -6115,7 +6125,9 @@ NCB_REGISTER_CLASS(Threepp)
 	NCB_SUBCLASS(TextureLoader, TextureLoaderWrapper);
 
 	// ====== Renderers ======
+#ifndef THREEPP_NO_GL
 	THREE_SUBCLASS(GLRenderer);
+#endif
 #if defined(KRKRTHREEPP_GPU) && defined(TVP_HAS_GPU_PLUGIN_API)
 	NCB_SUBCLASS(GPURenderer, GPURendererWrapper);
 #endif
