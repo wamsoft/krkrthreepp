@@ -6,7 +6,8 @@
 // 表示に必要なものに絞る:
 //   - MToon (MToon.hpp の MToonMaterial を findMToon で引き、params / state を読む) と輪郭線
 //   - それ以外のマテリアルは色 + map だけの簡易表示 (MeshBasicMaterial は陰影なし)
-//   - スキニング (骨の行列をストレージバッファで渡す) / モーフ (CPU で頂点へ適用して転送)
+//   - スキニング (骨の行列をストレージバッファで渡す) / モーフ (差分を初回だけ転送し、頂点シェーダーで
+//     重みの大きい順に最大 32 個を足す)
 //   - 不透明 → 半透明 (奥から) の順、MSAA (sampleCount)
 // 呼ぶ側 (吉里吉里のバインド層など) がコマンドバッファと描画先を用意する。送信 (Submit) はしない。
 // 設計は本体 doc/CanvasGPU.md «krkrthreepp (VRM) の GPU 版»。
@@ -41,6 +42,9 @@ namespace krkrvrm {
             int meshes = 0;        ///< 描いたメッシュ
             int draws = 0;         ///< 描画呼び出し (輪郭線を含む)
             uint64_t uploadBytes = 0;///< このフレームに GPU へ送ったバイト数
+            double prepareMs = 0;  ///< CPU: 描くものを集める (行列の更新・骨・リソースの用意)
+            double uploadMs = 0;   ///< CPU: 転送の記録
+            double recordMs = 0;   ///< CPU: 描画の記録
         };
 
         /// device は SDL_GPU のデバイス、formats は使えるシェーダー形式 (SDL_GetGPUShaderFormats)

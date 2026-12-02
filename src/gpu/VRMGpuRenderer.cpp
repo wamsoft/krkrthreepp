@@ -5,6 +5,8 @@
 
 #include "VRMGpuRenderer.hpp"
 
+#include <SDL3/SDL_timer.h>
+
 #include "GpuShaderPack.h"
 #include "VRMGpuShaders.inc"
 #include "VRMGpuShadersDXIL.inc"
@@ -50,7 +52,10 @@ namespace krkrvrm {
             float proj[16];
             float normalMat[16];
             float params[4];// x=スキニング y=輪郭線 z=輪郭線の幅
+            float morphInfo[4];// x=頂点数 y=効いているモーフの数 z=法線の差分あり
+            float morph[64];   // (番号, 重み) x 32
         };
+        constexpr int MaxActiveMorphs = 32;
 
         /// mtoon.frag の FSParams (std140)
         struct MToonFSParams {
@@ -168,9 +173,9 @@ namespace krkrvrm {
             SDL_GPUBuffer* ib = nullptr;
             uint32_t vertexCount = 0;
             uint32_t indexCount = 0;
-            std::vector<Vertex> base;     // モーフ適用前の頂点 (モーフがあるときだけ残す)
-            std::vector<float> lastInfluences;
-            bool hasMorph = false;
+            SDL_GPUBuffer* morphs = nullptr;// モーフの差分 (位置・法線。読み込み時に 1 回だけ転送)
+            uint32_t morphTargets = 0;
+            bool morphNormals = false;
             bool hasSkin = false;
             SDL_GPUBuffer* bones = nullptr;// スキニングの行列 (毎フレーム転送)
             uint32_t boneCapacity = 0;
@@ -230,13 +235,18 @@ namespace krkrvrm {
             if (identityBones) SDL_ReleaseGPUBuffer(dev, identityBones);
             identityBones = nullptr;
             identityUploaded = false;
+            if (uploadTB) SDL_ReleaseGPUTransferBuffer(dev, uploadTB);
+            uploadTB = nullptr;
+            uploadCap = 0;
         }
 
         void releaseGeometry(GeometryEntry& g) {
             if (g.vb) SDL_ReleaseGPUBuffer(dev, g.vb);
             if (g.ib) SDL_ReleaseGPUBuffer(dev, g.ib);
             if (g.bones) SDL_ReleaseGPUBuffer(dev, g.bones);
-            g.vb = g.ib = g.bones = nullptr;
+            if (g.morphs) SDL_ReleaseGPUBuffer(dev, g.morphs);
+            g.vb = g.ib = g.bones = g.morphs = nullptr;
+            g.morphTargets = 0;
         }
 
         /// 消えた threepp のオブジェクトに対応するリソースを手放す
@@ -427,6 +437,8 @@ namespace krkrvrm {
         };
         std::vector<uint8_t> staging;
         std::vector<BufferUpload> bufferUploads;
+        SDL_GPUTransferBuffer* uploadTB = nullptr;// バッファ転送用 (使い回す。map は cycle で前のフレームを待たない)
+        uint32_t uploadCap = 0;
 
         void queueBuffer(SDL_GPUBuffer* dst, const void* data, uint32_t size) {
             if (!dst || size == 0) return;
@@ -458,12 +470,17 @@ namespace krkrvrm {
             if (bufferUploads.empty() && textureUploads.empty()) return;
             SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
             if (!bufferUploads.empty()) {
-                SDL_GPUTransferBufferCreateInfo tci{};
-                tci.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-                tci.size = (Uint32) staging.size();
-                SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(dev, &tci);
+                if (!uploadTB || uploadCap < staging.size()) {
+                    if (uploadTB) SDL_ReleaseGPUTransferBuffer(dev, uploadTB);
+                    SDL_GPUTransferBufferCreateInfo tci{};
+                    tci.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+                    tci.size = (Uint32) std::max<size_t>(staging.size(), 256 * 1024);
+                    uploadTB = SDL_CreateGPUTransferBuffer(dev, &tci);
+                    uploadCap = uploadTB ? tci.size : 0;
+                }
+                SDL_GPUTransferBuffer* tb = uploadTB;
                 if (tb) {
-                    void* p = SDL_MapGPUTransferBuffer(dev, tb, false);
+                    void* p = SDL_MapGPUTransferBuffer(dev, tb, true);
                     memcpy(p, staging.data(), staging.size());
                     SDL_UnmapGPUTransferBuffer(dev, tb);
                     for (const auto& u: bufferUploads) {
@@ -471,7 +488,6 @@ namespace krkrvrm {
                         SDL_GPUBufferRegion dst{u.dst, 0, u.size};
                         SDL_UploadToGPUBuffer(cp, &src, &dst, false);
                     }
-                    SDL_ReleaseGPUTransferBuffer(dev, tb);// コマンドの完了まで実体は残る
                     stats.uploadBytes += staging.size();
                 } else {
                     error = std::string("cannot create transfer buffer: ") + SDL_GetError();
@@ -656,81 +672,92 @@ namespace krkrvrm {
             }
         }
 
-        /// モーフを CPU で適用する (glTF は相対 = 差分。絶対値のモーフにも対応)
-        static void applyMorph(const threepp::BufferGeometry& geo, const std::vector<float>& inf,
-                               const std::vector<Vertex>& base, std::vector<Vertex>& out) {
-            out = base;
+        /// モーフの差分を GPU 用に並べる: (target * 頂点数 + 頂点) * 2 + 0 = 位置、+ 1 = 法線 (vec4)。
+        /// glTF は相対 (差分) だが、絶対値のモーフは基準との差に直す
+        static uint32_t buildMorphDeltas(const threepp::BufferGeometry& geo, const std::vector<Vertex>& base,
+                                         std::vector<float>& out, bool& withNormals) {
             auto* g = const_cast<threepp::BufferGeometry*>(&geo);
+            auto* posList = g->getMorphAttribute("position");
+            auto* nrmList = g->getMorphAttribute("normal");
+            const uint32_t targets = posList ? (uint32_t) posList->size() : 0;
+            withNormals = nrmList && !nrmList->empty();
+            const size_t nv = base.size();
+            out.assign((size_t) targets * nv * 8, 0.f);
             const bool relative = geo.morphTargetsRelative;
-            auto apply = [&](const char* name, int field) {
-                auto* list = g->getMorphAttribute(name);
+            auto fill = [&](std::vector<std::shared_ptr<threepp::BufferAttribute>>* list, int slot) {
                 if (!list) return;
-                for (size_t m = 0; m < list->size() && m < inf.size(); m++) {
-                    const float w = inf[m];
-                    if (w == 0.f) continue;
+                for (uint32_t m = 0; m < targets && m < list->size(); m++) {
                     auto* attr = dynamic_cast<threepp::TypedBufferAttribute<float>*>((*list)[m].get());
                     if (!attr) continue;
                     const auto& a = attr->array();
                     const int is = attr->itemSize();
-                    const size_t n = std::min(out.size(), (size_t) attr->count());
+                    const size_t n = std::min(nv, (size_t) attr->count());
                     for (size_t i = 0; i < n; i++) {
-                        float* d = field == 0 ? out[i].pos : out[i].nrm;
-                        const float* b = field == 0 ? base[i].pos : base[i].nrm;
+                        float* d = &out[(((size_t) m * nv + i) * 2 + slot) * 4];
+                        const float* b = slot == 0 ? base[i].pos : base[i].nrm;
                         for (int k = 0; k < 3 && k < is; k++) {
                             const float t = a[i * is + k];
-                            d[k] += w * (relative ? t : (t - b[k]));
+                            d[k] = relative ? t : (t - b[k]);
                         }
                     }
                 }
             };
-            apply("position", 0);
-            apply("normal", 1);
+            fill(posList, 0);
+            if (withNormals) fill(nrmList, 1);
+            return targets;
         }
 
-        GeometryEntry* geometry(const std::shared_ptr<threepp::BufferGeometry>& geo, const threepp::Mesh& mesh) {
+        GeometryEntry* geometry(const std::shared_ptr<threepp::BufferGeometry>& geo) {
             auto& e = geometries[geo.get()];
-            const bool fresh = !e.vb || e.attributesVersion != geo->attributesVersion();
-            const auto* morphList = const_cast<threepp::BufferGeometry*>(geo.get())->getMorphAttribute("position");
-            const bool hasMorph = morphList && !morphList->empty();
-            const auto& inf = const_cast<threepp::Mesh&>(mesh).morphTargetInfluences();
-            if (fresh) {
-                releaseGeometry(e);
-                e.geo = geo;
-                e.attributesVersion = geo->attributesVersion();
-                std::vector<Vertex> verts;
-                buildVertices(*geo, verts, e.hasSkin);
-                e.vertexCount = (uint32_t) verts.size();
-                if (e.vertexCount == 0) return nullptr;
-                e.vb = createBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, e.vertexCount * sizeof(Vertex));
-                if (!e.vb) return nullptr;
-                e.hasMorph = hasMorph;
-                if (hasMorph) {
-                    e.base = std::move(verts);
-                    std::vector<Vertex> morphed;
-                    applyMorph(*geo, inf, e.base, morphed);
-                    queueBuffer(e.vb, morphed.data(), e.vertexCount * sizeof(Vertex));
-                    e.lastInfluences = inf;
-                } else {
-                    e.base.clear();
-                    queueBuffer(e.vb, verts.data(), e.vertexCount * sizeof(Vertex));
+            if (e.vb && e.attributesVersion == geo->attributesVersion()) return &e;
+            releaseGeometry(e);
+            e.geo = geo;
+            e.attributesVersion = geo->attributesVersion();
+            std::vector<Vertex> verts;
+            buildVertices(*geo, verts, e.hasSkin);
+            e.vertexCount = (uint32_t) verts.size();
+            if (e.vertexCount == 0) return nullptr;
+            e.vb = createBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, e.vertexCount * sizeof(Vertex));
+            if (!e.vb) return nullptr;
+            queueBuffer(e.vb, verts.data(), e.vertexCount * sizeof(Vertex));
+            e.indexCount = 0;
+            if (geo->hasIndex()) {
+                const auto& idx = geo->getIndex()->array();
+                e.indexCount = (uint32_t) idx.size();
+                if (e.indexCount) {
+                    e.ib = createBuffer(SDL_GPU_BUFFERUSAGE_INDEX, e.indexCount * sizeof(uint32_t));
+                    if (!e.ib) return nullptr;
+                    queueBuffer(e.ib, idx.data(), e.indexCount * sizeof(uint32_t));
                 }
-                e.indexCount = 0;
-                if (geo->hasIndex()) {
-                    const auto& idx = geo->getIndex()->array();
-                    e.indexCount = (uint32_t) idx.size();
-                    if (e.indexCount) {
-                        e.ib = createBuffer(SDL_GPU_BUFFERUSAGE_INDEX, e.indexCount * sizeof(uint32_t));
-                        if (!e.ib) return nullptr;
-                        queueBuffer(e.ib, idx.data(), e.indexCount * sizeof(uint32_t));
-                    }
-                }
-            } else if (e.hasMorph && inf != e.lastInfluences) {
-                std::vector<Vertex> morphed;
-                applyMorph(*geo, inf, e.base, morphed);
-                queueBuffer(e.vb, morphed.data(), e.vertexCount * sizeof(Vertex));
-                e.lastInfluences = inf;
+            }
+            std::vector<float> deltas;
+            e.morphTargets = buildMorphDeltas(*geo, verts, deltas, e.morphNormals);
+            if (e.morphTargets) {
+                const uint32_t size = (uint32_t) (deltas.size() * sizeof(float));
+                e.morphs = createBuffer(SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, size);
+                if (e.morphs) queueBuffer(e.morphs, deltas.data(), size);
+                else e.morphTargets = 0;
             }
             return &e;
+        }
+
+        /// 効いているモーフ (重み 0 以外) を最大 32 個、重みの大きい順に選んで VSParams へ
+        static void fillMorphs(const GeometryEntry& e, const std::vector<float>& inf, VSParams& p) {
+            set4(p.morphInfo, (float) e.vertexCount, 0.f, e.morphNormals ? 1.f : 0.f, 0.f);
+            if (!e.morphTargets) return;
+            std::vector<std::pair<float, uint32_t>> act;
+            for (uint32_t i = 0; i < e.morphTargets && i < inf.size(); i++)
+                if (inf[i] != 0.f) act.emplace_back(inf[i], i);
+            if (act.size() > (size_t) MaxActiveMorphs) {
+                std::partial_sort(act.begin(), act.begin() + MaxActiveMorphs, act.end(),
+                                  [](const auto& a, const auto& b) { return std::fabs(a.first) > std::fabs(b.first); });
+                act.resize(MaxActiveMorphs);
+            }
+            for (size_t i = 0; i < act.size(); i++) {
+                p.morph[i * 2] = (float) act[i].second;
+                p.morph[i * 2 + 1] = act[i].first;
+            }
+            p.morphInfo[1] = (float) act.size();
         }
 
         /// スキニングの行列 (bindMatrixInverse * boneMatrix * bindMatrix) を転送する
@@ -796,6 +823,7 @@ namespace krkrvrm {
                     threepp::Object3D& scene, threepp::Camera& camera) {
             error.clear();
             stats = Stats{};
+            const Uint64 t0 = SDL_GetPerformanceCounter();
             if (!cmd || !target.texture || target.width == 0 || target.height == 0) {
                 error = "invalid target";
                 return false;
@@ -825,7 +853,7 @@ namespace krkrvrm {
                 if (!mesh) return;
                 auto geo = mesh->geometry();
                 if (!geo || !geo->hasAttribute("position")) return;
-                GeometryEntry* ge = geometry(geo, *mesh);
+                GeometryEntry* ge = geometry(geo);
                 if (!ge) return;
 
                 SDL_GPUBuffer* boneBuf = nullptr;
@@ -901,7 +929,9 @@ namespace krkrvrm {
             });
 
             // --- 転送 (描画の前に別のパスで) ---
+            const Uint64 t1 = SDL_GetPerformanceCounter();
             flushUploads(cmd);
+            const Uint64 t2 = SDL_GetPerformanceCounter();
 
             // --- 描画先 ---
             SDL_GPUSampleCount samples = autoClearRef(owner) ? pickSamples(target.format) : SDL_GPU_SAMPLECOUNT_1;
@@ -975,6 +1005,7 @@ namespace krkrvrm {
                 memcpy(vsp.normalMat, nm4.elements.data(), 64);
                 set4(vsp.params, d.skinned ? 1.f : 0.f, d.outline ? 1.f : 0.f,
                      d.outline && d.mtoon ? d.mtoon->params.outlineWidth : 0.f, 0.f);
+                fillMorphs(*d.geo, d.mesh->morphTargetInfluences(), vsp);
                 SDL_PushGPUVertexUniformData(cmd, 0, &vsp, sizeof(vsp));
 
                 // フラグメント
@@ -993,7 +1024,8 @@ namespace krkrvrm {
 
                 SDL_GPUBufferBinding vb{d.geo->vb, 0};
                 SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
-                SDL_BindGPUVertexStorageBuffers(rp, 0, &d.bones, 1);
+                SDL_GPUBuffer* sbufs[2] = {d.bones, d.geo->morphs ? d.geo->morphs : d.bones};// モーフ無しは読まないので何でもよい
+                SDL_BindGPUVertexStorageBuffers(rp, 0, sbufs, 2);
                 SDL_GPUTextureSamplerBinding tsb[4];
                 const int nsmp = d.outline ? 1 : 4;
                 for (int i = 0; i < nsmp; i++) tsb[i] = SDL_GPUTextureSamplerBinding{d.tex[i], d.smp[i]};
@@ -1008,6 +1040,10 @@ namespace krkrvrm {
                 ++stats.draws;
             }
             SDL_EndGPURenderPass(rp);
+            const double f = 1000.0 / (double) SDL_GetPerformanceFrequency();
+            stats.prepareMs = (t1 - t0) * f;
+            stats.uploadMs = (t2 - t1) * f;
+            stats.recordMs = (SDL_GetPerformanceCounter() - t2) * f;
             return error.empty();
         }
 

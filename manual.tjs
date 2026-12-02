@@ -1901,6 +1901,8 @@ class Threepp {
 		property lastError;        // (読み取り専用) 直前の render の失敗理由
 		property drawCount;        // (読み取り専用) 直前の render の描画呼び出しの数 (輪郭線を含む)
 		property meshCount;        // (読み取り専用) 直前の render で描いたメッシュの数
+		property statsText;        // (読み取り専用) 直前の render の CPU 時間と転送量 (確認用の文字列。
+		                           //   "prepare=.. upload=.. record=.. bytes=.."、時間はミリ秒)
 	}
 
 	// ============================================================

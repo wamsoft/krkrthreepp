@@ -2936,6 +2936,15 @@ public:
 	ttstr getLastError() { return renderer ? ttstr(renderer->lastError().c_str()) : ttstr(); }
 	int getDrawCount() { return renderer ? renderer->lastStats().draws : 0; }
 	int getMeshCount() { return renderer ? renderer->lastStats().meshes : 0; }
+	// 直前の render の CPU 時間の内訳 (ミリ秒) と転送量。"prepare=.. upload=.. record=.. bytes=.."
+	ttstr getStatsText() {
+		if (!renderer) return ttstr();
+		const auto &st = renderer->lastStats();
+		char buf[160];
+		snprintf(buf, sizeof(buf), "prepare=%.3f upload=%.3f record=%.3f bytes=%llu",
+			st.prepareMs, st.uploadMs, st.recordMs, (unsigned long long)st.uploadBytes);
+		return ttstr(buf);
+	}
 };
 
 NCB_REGISTER_SUBCLASS(GPURendererWrapper) {
@@ -2954,6 +2963,7 @@ NCB_REGISTER_SUBCLASS(GPURendererWrapper) {
 	NCB_PROPERTY_RO(lastError, getLastError);
 	NCB_PROPERTY_RO(drawCount, getDrawCount);
 	NCB_PROPERTY_RO(meshCount, getMeshCount);
+	NCB_PROPERTY_RO(statsText, getStatsText);
 };
 #endif
 

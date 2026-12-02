@@ -172,13 +172,15 @@ MToon 描画部をリンクする単独の CMake プロジェクトで、Windows
 同じ DLL に両方が入る (GPU モードでない本体では `Threepp.GPURenderer.isAvailable()` が false)。
 
 - 呼び方は `GLRenderer` と同じ: `GLCompositor.capture` のコールバックの中で `onBeginScene` / `render(scene, camera)` /
-  `onEndScene` (前後は何もしない)。Texture / Offscreen へ直接描く `renderTo(target, scene, camera)` もある (未確認)。
+  `onEndScene` (前後は何もしない)。Texture / Offscreen へ直接描く `renderTo(target, scene, camera)` もある。
   `setClearColor` / `autoClear` / `setSampleCount` (MSAA。`autoClear` が false のときは使わない)、確認用に
-  `drawCount` / `meshCount` / `lastError`。`data/viewer.tjs` は GPU モードなら自動でこちらを使う
+  `drawCount` / `meshCount` / `lastError` / `statsText` (CPU 時間と転送量)。`data/viewer.tjs` は GPU モードなら自動でこちらを使う
 - 描くもの: MToon (`findMToon` でメッシュのマテリアルから `MToonMaterial` を引き、`params` / `state` を
   シェーダーへ渡す。GL 版 `MToonGL.cpp` と同じ計算・同じ固定キーライト) と輪郭線 (反転ハル)。
-  スキニングは `bindMatrixInverse * boneMatrix * bindMatrix` をストレージバッファで渡し、モーフは
-  influence が変わったときだけ CPU で頂点へ適用して転送する。不透明 → 半透明 (奥から) の順
+  スキニングは `bindMatrixInverse * boneMatrix * bindMatrix` をストレージバッファで渡す。モーフは
+  全ターゲットの差分 (位置・法線) を初回だけストレージバッファへ転送し、毎フレームは重みの大きい順に
+  最大 32 個の (番号, 重み) を uniform で渡して頂点シェーダーで足す。不透明 → 半透明 (奥から) の順。
+  頂点・インデックス・テクスチャは初回だけ転送し、毎フレームの転送は骨の行列だけ (転送用バッファは使い回す)
 - MToon 以外のマテリアルは色・map・emissive だけの簡易表示 (固定ライト。MeshBasicMaterial は陰影なし)。
   シーンのライト・PBR (metalness / roughness)・影・環境マップは使わない
 - シェーダーは `src/gpu/shaders/` の `#version 450` を gpushaderc.py で SPIR-V / DXIL のパック
@@ -187,9 +189,17 @@ MToon 描画部をリンクする単独の CMake プロジェクトで、Windows
   アニメーション) を GL 版と並べて見比べ、MToon の部分は同じ見た目。表情の UV 移動 (背中側の
   画面の顔) と VRMA のアニメーション付きの viewer も確認。Vulkan と D3D12 の結果は画素差 1 以内。
   GPU の描画部を組み込んだ GL 版の DLL で、GL 版の 9 通りが変更前とバイト一致
-- 未対応・未確認: `renderTo`、家庭用ゲーム機 (静的リンク・機種専用形式のシェーダー)、macOS (MSL)、
-  materialColorBind、毎フレームの速度 (`GLCompositor.capture` は読み戻すので遅い。毎フレーム動かす
-  表示は Offscreen + `drawTexture` の形が向く)、同じ BufferGeometry をモーフの違う複数メッシュで共有する場合
+- `renderTo` (2026-12-02 確認): GPUDrawDevice の `onDraw` で Offscreen へ `renderTo` → `drawTexture` で
+  画面へ出す形で、`render` (capture 経由) と GL 版と同じ画になる
+- 速度 (2026-12-02、Windows Vulkan、800x800・MSAA 4・vsync 無し・表情とアニメーション付きの VRM 1 体、
+  1000 フレームの平均): GPUDrawDevice の `onDraw` の中で直接 `render` ≈ 700 fps (render の CPU 時間
+  ≈ 0.85 ms)、Offscreen へ `renderTo` ≈ 650 fps、`GLCompositor.capture` (読み戻し) ≈ 220 fps。GL 版は
+  それぞれ ≈ 900 / 960 / 440 fps。CPU 時間の大半は描画の記録 (21 回で約 0.45 ms)。D3D12 は直接で ≈ 650 fps。
+  毎フレーム動かす表示は capture ではなく直接か Offscreen の形を使う
+- 家庭用ゲーム機 2 機種のツールチェーンで描画部 (`VRMGpuRenderer.cpp`) のコンパイルを確認 (2026-12-02。
+  リンク・実機は未確認)。シェーダーは SPIR-V / DXIL だけで、機種専用形式のパックはまだ無い
+- 未対応・未確認: 家庭用ゲーム機の実機 (静的リンク・機種専用形式のシェーダー)、macOS (MSL)、
+  materialColorBind、同じ BufferGeometry をモーフの違う複数メッシュで共有する場合
 
 同じ glTF material を複数の primitive が使うとき、textureTransformBind が最後に作った primitive の
 MToon にしか効かなかった問題は 2026-11-29 に修正 (material index → 全 primitive の MToon を引くようにした)。
