@@ -61,6 +61,42 @@ if (KRKRTHREEPP_GPU)
     list(APPEND KRKRTHREEPP_LIBRARIES SDL3::SDL3)
 endif ()
 
+# 機種専用形式 (SDL_GPU の PRIVATE) のシェーダーパック。本体の組み込みシェーダーと同じく機種側の
+# ビルドが機種のコンパイラのコマンドを渡す (gpushaderc.py の --hlsl-compile-vs / -fs と同じ書式。
+# {in} が HLSL、{out} が出力)。両方渡すとビルド時に VRMGpuShadersPrivate.inc を作って組み込み、
+# デバイスが PRIVATE を受け付けるときはそれを使う。要 Python と Vulkan SDK の glslang / spirv-cross。
+set(KRKRTHREEPP_GPU_PRIVATE_VS_CMD "" CACHE STRING "shader compiler command for SDL_GPU PRIVATE vertex shaders ({in} / {out})")
+set(KRKRTHREEPP_GPU_PRIVATE_FS_CMD "" CACHE STRING "shader compiler command for SDL_GPU PRIVATE fragment shaders ({in} / {out})")
+# 本体の gpushaderc.py。既定は krkrz_dev の配置 (src/core)。本体を別の場所に置くビルドはコマンドと一緒に渡す
+set(KRKRTHREEPP_GPUSHADERC "${CMAKE_SOURCE_DIR}/src/core/common/visual/gpu/gpushaderc.py" CACHE FILEPATH "gpushaderc.py of the engine")
+if (KRKRTHREEPP_GPU AND KRKRTHREEPP_GPU_PRIVATE_VS_CMD AND KRKRTHREEPP_GPU_PRIVATE_FS_CMD)
+    if (NOT EXISTS "${KRKRTHREEPP_GPUSHADERC}")
+        message(FATAL_ERROR "krkrthreepp: gpushaderc.py not found (${KRKRTHREEPP_GPUSHADERC}). Set KRKRTHREEPP_GPUSHADERC.")
+    endif ()
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(_vrm_shader_dir ${CMAKE_CURRENT_SOURCE_DIR}/src/gpu/shaders)
+    set(_vrm_private_dir ${CMAKE_CURRENT_BINARY_DIR}/gpu)
+    set(_vrm_private_inc ${_vrm_private_dir}/VRMGpuShadersPrivate.inc)
+    file(GLOB _vrm_shader_sources ${_vrm_shader_dir}/*)
+    add_custom_command(
+        OUTPUT ${_vrm_private_inc}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${_vrm_private_dir}
+        COMMAND ${Python3_EXECUTABLE} ${KRKRTHREEPP_GPUSHADERC} builtin --raw
+            --target private --symbol VRMGpuShaderPackPrivate
+            --hlsl-compile-vs "${KRKRTHREEPP_GPU_PRIVATE_VS_CMD}"
+            --hlsl-compile-fs "${KRKRTHREEPP_GPU_PRIVATE_FS_CMD}"
+            -o ${_vrm_private_inc} ${_vrm_shader_dir}/shaders.json
+        WORKING_DIRECTORY ${_vrm_shader_dir}
+        DEPENDS ${KRKRTHREEPP_GPUSHADERC} ${_vrm_shader_sources}
+        COMMENT "Converting krkrthreepp GPU shaders (PRIVATE)"
+        VERBATIM
+    )
+    # ヘッダーとして include するだけなので、ソースに並べて依存を張る
+    list(APPEND KRKRTHREEPP_SOURCES ${_vrm_private_inc})
+    list(APPEND KRKRTHREEPP_DEFINITIONS KRKRTHREEPP_GPU_PRIVATE)
+    set(KRKRTHREEPP_PRIVATE_INCLUDE ${_vrm_private_dir})
+endif ()
+
 krkrz_plugin(krkrthreepp
     NCBIND
     SOURCES
@@ -68,6 +104,7 @@ krkrz_plugin(krkrthreepp
     INCLUDES
         ${CMAKE_CURRENT_SOURCE_DIR}/src/vrm
         ${CMAKE_CURRENT_SOURCE_DIR}/src/gpu
+        ${KRKRTHREEPP_PRIVATE_INCLUDE}
         ${CMAKE_CURRENT_SOURCE_DIR}/external/VRM/include
         ${CMAKE_CURRENT_SOURCE_DIR}/external/threepp/src/external/nlohmann
         ${CMAKE_CURRENT_SOURCE_DIR}/external/threepp/src/external/glad

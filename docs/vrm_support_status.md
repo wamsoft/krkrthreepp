@@ -184,7 +184,14 @@ MToon 描画部をリンクする単独の CMake プロジェクトで、Windows
 - MToon 以外のマテリアルは色・map・emissive だけの簡易表示 (固定ライト。MeshBasicMaterial は陰影なし)。
   シーンのライト・PBR (metalness / roughness)・影・環境マップは使わない
 - シェーダーは `src/gpu/shaders/` の `#version 450` を gpushaderc.py で SPIR-V / DXIL のパック
-  (`VRMGpuShaders.inc` / `VRMGpuShadersDXIL.inc`) にしたもの。作り直し方は `CMakeLists.txt` のコメント
+  (`VRMGpuShaders.inc` / `VRMGpuShadersDXIL.inc`) にしたもの。作り直し方は `CMakeLists.txt` のコメント。
+  機種専用形式 (SDL_GPU の PRIVATE。PS5 等) のパックは、本体の組み込みシェーダーと同じく機種側のビルドが作る:
+  CMake の `KRKRTHREEPP_GPU_PRIVATE_VS_CMD` / `KRKRTHREEPP_GPU_PRIVATE_FS_CMD` に機種のコンパイラのコマンド
+  (gpushaderc.py の `--hlsl-compile-vs` / `-fs` と同じ書式) を渡すと、ビルド時に `VRMGpuShadersPrivate.inc` を
+  作って組み込み (`KRKRTHREEPP_GPU_PRIVATE`)、デバイスが PRIVATE を受け付けるときはそれを使う。本体を
+  krkrz_dev の配置 (`src/core`) 以外に置くビルドは `KRKRTHREEPP_GPUSHADERC` で gpushaderc.py の場所も渡す。
+  骨の行列はストレージバッファを `vec4` の配列として読む (機種のコンパイラが spirv-cross の出す行列の
+  `asfloat` を受け付けないため。メモリの並びは `mat4` の配列と同じ)
 - 確認 (Windows、GPU モードの本体): 分離確認と同じ 9 通り (VRM 0.x / 1.0・表情・乗算色・90 フレームの
   アニメーション) を GL 版と並べて見比べ、MToon の部分は同じ見た目。表情の UV 移動 (背中側の
   画面の顔) と VRMA のアニメーション付きの viewer も確認。Vulkan と D3D12 の結果は画素差 1 以内。
@@ -197,8 +204,9 @@ MToon 描画部をリンクする単独の CMake プロジェクトで、Windows
   それぞれ ≈ 900 / 960 / 440 fps。CPU 時間の大半は描画の記録 (21 回で約 0.45 ms)。D3D12 は直接で ≈ 650 fps。
   毎フレーム動かす表示は capture ではなく直接か Offscreen の形を使う
 - 家庭用ゲーム機 2 機種のツールチェーンで描画部 (`VRMGpuRenderer.cpp`) のコンパイルを確認 (2026-12-02。
-  リンク・実機は未確認)。シェーダーは SPIR-V / DXIL だけで、機種専用形式のパックはまだ無い
-- 未対応・未確認: 家庭用ゲーム機の実機 (静的リンク・機種専用形式のシェーダー)、macOS (MSL)、
+  リンク・実機は未確認)。SPIR-V を使う機種は今のパックのまま、PRIVATE の機種は上の機種専用形式のパック
+  (機種のコンパイラで 2 組とも変換できることと、それを組み込んだ描画部のコンパイルまで確認)
+- 未対応・未確認: 家庭用ゲーム機の実機 (静的リンク・機種側のビルドへの組み込み)、macOS (MSL)、
   materialColorBind、同じ BufferGeometry をモーフの違う複数メッシュで共有する場合
 
 同じ glTF material を複数の primitive が使うとき、textureTransformBind が最後に作った primitive の

@@ -2,6 +2,7 @@
 //
 // シェーダーは shaders/ の #version 450 GLSL を gpushaderc.py で SPIR-V / DXIL のパックにしたもの
 // (VRMGpuShaders.inc / VRMGpuShadersDXIL.inc)。作り直し方は CMakeLists.txt のコメント。
+// 機種専用形式 (SDL_GPU の PRIVATE) のパックはビルド時に作る (KRKRTHREEPP_GPU_PRIVATE。CMakeLists.txt)。
 
 #include "VRMGpuRenderer.hpp"
 
@@ -10,6 +11,9 @@
 #include "GpuShaderPack.h"
 #include "VRMGpuShaders.inc"
 #include "VRMGpuShadersDXIL.inc"
+#ifdef KRKRTHREEPP_GPU_PRIVATE
+#include "VRMGpuShadersPrivate.inc"
+#endif
 
 #include "MToon.hpp"
 
@@ -1098,6 +1102,12 @@ namespace krkrvrm {
     GpuRenderer::GpuRenderer(SDL_GPUDevice* device, SDL_GPUShaderFormat formats)
         : impl_(std::make_unique<Impl>()) {
         impl_->dev = device;
+#ifdef KRKRTHREEPP_GPU_PRIVATE
+        if (formats & SDL_GPU_SHADERFORMAT_PRIVATE) {
+            impl_->pack.Open(VRMGpuShaderPackPrivate, VRMGpuShaderPackPrivateSize);
+            impl_->shaderFormat = SDL_GPU_SHADERFORMAT_PRIVATE;
+        } else
+#endif
         if (formats & SDL_GPU_SHADERFORMAT_SPIRV) {
             impl_->pack.Open(VRMGpuShaderPack, VRMGpuShaderPackSize);
             impl_->shaderFormat = SDL_GPU_SHADERFORMAT_SPIRV;

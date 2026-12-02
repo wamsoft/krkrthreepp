@@ -15,7 +15,7 @@ layout(location = 1) out vec3 v_nrm;      // view 空間
 layout(location = 2) out vec3 v_viewPos;  // -mvPosition.xyz
 
 layout(std430, set = 0, binding = 0) readonly buffer Bones {
-	mat4 bones[];
+	vec4 bones[];   // mat4 を列ごとに 4 つ (機種のコンパイラが行列の asfloat を受け付けないので vec4 で読む)
 };
 
 // モーフの差分: (target * 頂点数 + 頂点番号) * 2 + 0 が位置、+ 1 が法線 (xyz)
@@ -31,6 +31,11 @@ layout(set = 1, binding = 0, std140) uniform VSParams {
 	vec4 u_morphInfo;   // x=頂点数 y=効いているモーフの数 (0..32) z=法線の差分あり
 	vec4 u_morph[16];   // 効いているモーフ: (番号, 重み) を 2 組ずつ
 };
+
+mat4 bone(int i) {
+	int b = i * 4;
+	return mat4(bones[b], bones[b + 1], bones[b + 2], bones[b + 3]);
+}
 
 void main()
 {
@@ -49,10 +54,10 @@ void main()
 		}
 	}
 	if (u_params.x > 0.5) {
-		mat4 m = bones[int(a_skinIndex.x)] * a_skinWeight.x
-		       + bones[int(a_skinIndex.y)] * a_skinWeight.y
-		       + bones[int(a_skinIndex.z)] * a_skinWeight.z
-		       + bones[int(a_skinIndex.w)] * a_skinWeight.w;
+		mat4 m = bone(int(a_skinIndex.x)) * a_skinWeight.x
+		       + bone(int(a_skinIndex.y)) * a_skinWeight.y
+		       + bone(int(a_skinIndex.z)) * a_skinWeight.z
+		       + bone(int(a_skinIndex.w)) * a_skinWeight.w;
 		pos = m * pos;
 		nrm = mat3(m) * nrm;
 	}
