@@ -814,6 +814,8 @@ namespace krkrvrm {
             size_t order;   // 走査順 (同じ深さのときの順)
             SDL_GPUTexture* tex[4];
             SDL_GPUSampler* smp[4];
+            SDL_GPUGraphicsPipeline* pipe;
+            uint32_t stateRank;// 描画の状態 (パイプライン) の並び順。不透明はこれでまとめて切り替えを減らす
         };
 
         void prepareTextures(DrawItem& d, const std::shared_ptr<threepp::Texture> (&maps)[4]) {
@@ -924,14 +926,6 @@ namespace krkrvrm {
                 ++stats.meshes;
             });
 
-            // 不透明 → 半透明 (奥から)。renderOrder が先
-            std::stable_sort(items.begin(), items.end(), [](const DrawItem& a, const DrawItem& b) {
-                if (a.transparent != b.transparent) return !a.transparent;
-                if (a.renderOrder != b.renderOrder) return a.renderOrder < b.renderOrder;
-                if (a.transparent && a.viewDepth != b.viewDepth) return a.viewDepth > b.viewDepth;
-                return a.order < b.order;
-            });
-
             // --- 転送 (描画の前に別のパスで) ---
             const Uint64 t1 = SDL_GetPerformanceCounter();
             flushUploads(cmd);
@@ -944,6 +938,38 @@ namespace krkrvrm {
             if (samples != SDL_GPU_SAMPLECOUNT_1 && !ensureMsaa(mw, mh, target.format, samples))
                 samples = SDL_GPU_SAMPLECOUNT_1;
             if (!ensureDepth(mw, mh, samples)) return false;
+
+            // 各描画のパイプライン
+            for (DrawItem& d: items) {
+                const threepp::Side side = d.mtoon && !d.outline ? d.mtoon->params.side : d.material->side;
+                PipelineKey k{};
+                k.program = d.outline ? ProgOutline : ProgMToon;
+                k.color = target.format;
+                k.samples = samples;
+                k.cull = side == threepp::Side::Front  ? SDL_GPU_CULLMODE_BACK
+                         : side == threepp::Side::Back ? SDL_GPU_CULLMODE_FRONT
+                                                       : SDL_GPU_CULLMODE_NONE;
+                k.blend = d.transparent;
+                k.depthWrite = d.material->depthWrite;
+                k.depthTest = d.material->depthTest;
+                d.pipe = pipeline(k);
+                d.stateRank = ((uint32_t) k.program << 8) | ((uint32_t) k.cull << 4) | (k.depthTest ? 2u : 0u) | (k.depthWrite ? 1u : 0u);
+            }
+
+            // 不透明 → 半透明 (奥から)。renderOrder が先。不透明は同じパイプラインのものをまとめる
+            // (SDL_GPU はパイプラインを切り替えるたびにリソースの組を全部作り直すので、表面と輪郭線が
+            // 交互に並ぶと描画ごとに作り直しになる。深度テストをする不透明は深度で前後が決まるので、
+            // 順を変えても画は同じ。深度テストをしないマテリアルは別の組になり、組の間の順は変わる)
+            std::stable_sort(items.begin(), items.end(), [](const DrawItem& a, const DrawItem& b) {
+                if (a.transparent != b.transparent) return !a.transparent;
+                if (a.renderOrder != b.renderOrder) return a.renderOrder < b.renderOrder;
+                if (a.transparent) {
+                    if (a.viewDepth != b.viewDepth) return a.viewDepth > b.viewDepth;
+                } else if (a.stateRank != b.stateRank) {
+                    return a.stateRank < b.stateRank;
+                }
+                return a.order < b.order;
+            });
 
             SDL_GPUColorTargetInfo ct{};
             const float a = owner.clearAlpha;
@@ -977,22 +1003,12 @@ namespace krkrvrm {
             SDL_SetGPUScissor(rp, &sc);
 
             SDL_GPUGraphicsPipeline* bound = nullptr;
+            SDL_GPUBuffer* boundIb = nullptr;
             threepp::Matrix4 mv;
             threepp::Matrix3 nm3;
             threepp::Matrix4 nm4;
             for (const DrawItem& d: items) {
-                const threepp::Side side = d.mtoon && !d.outline ? d.mtoon->params.side : d.material->side;
-                PipelineKey k{};
-                k.program = d.outline ? ProgOutline : ProgMToon;
-                k.color = target.format;
-                k.samples = samples;
-                k.cull = side == threepp::Side::Front  ? SDL_GPU_CULLMODE_BACK
-                         : side == threepp::Side::Back ? SDL_GPU_CULLMODE_FRONT
-                                                       : SDL_GPU_CULLMODE_NONE;
-                k.blend = d.transparent;
-                k.depthWrite = d.material->depthWrite;
-                k.depthTest = d.material->depthTest;
-                SDL_GPUGraphicsPipeline* p = pipeline(k);
+                SDL_GPUGraphicsPipeline* p = d.pipe;
                 if (!p) continue;
                 if (p != bound) {
                     SDL_BindGPUGraphicsPipeline(rp, p);
@@ -1035,8 +1051,11 @@ namespace krkrvrm {
                 for (int i = 0; i < nsmp; i++) tsb[i] = SDL_GPUTextureSamplerBinding{d.tex[i], d.smp[i]};
                 SDL_BindGPUFragmentSamplers(rp, 0, tsb, (Uint32) nsmp);
                 if (d.geo->ib) {
-                    SDL_GPUBufferBinding ib{d.geo->ib, 0};
-                    SDL_BindGPUIndexBuffer(rp, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+                    if (d.geo->ib != boundIb) {// SDL_GPU は同じものを付け直しても毎回コマンドを積む
+                        SDL_GPUBufferBinding ib{d.geo->ib, 0};
+                        SDL_BindGPUIndexBuffer(rp, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+                        boundIb = d.geo->ib;
+                    }
                     SDL_DrawGPUIndexedPrimitives(rp, d.count, 1, d.start, 0, 0);
                 } else {
                     SDL_DrawGPUPrimitives(rp, d.count, 1, d.start, 0);

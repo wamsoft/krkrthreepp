@@ -218,12 +218,26 @@ MToon 描画部をリンクする単独の CMake プロジェクトで、Windows
   ≈ 0.85 ms)、Offscreen へ `renderTo` ≈ 650 fps、`GLCompositor.capture` (読み戻し) ≈ 220 fps。GL 版は
   それぞれ ≈ 900 / 960 / 440 fps。CPU 時間の大半は描画の記録 (21 回で約 0.45 ms)。D3D12 は直接で ≈ 650 fps。
   毎フレーム動かす表示は capture ではなく直接か Offscreen の形を使う
+- 速度の見直し (2026-12-03): 上の CPU 時間の大半は、本体が SDL_GPU のデバイスを Release でもデバッグモードで
+  作っていた (SDL の既定が有効) ための検証レイヤーだった。本体側で直したあと、同じ条件 (seed.vrm・31 回の描画) で
+  直接 ≈ 2200 fps (render の CPU 時間 ≈ 0.15 ms: 用意 0.08 / 転送 0.02 / 記録 0.06)、Offscreen ≈ 2100 fps、
+  capture ≈ 190 fps (読み戻しが律速)。描画部でも、不透明の描画を同じパイプラインごとにまとめる (表面と輪郭線が
+  交互だと SDL_GPU がリソースの組を描画ごとに作り直す) のと、同じインデックスバッファを付け直さないようにした
+  (画は変更前とバイト一致)
+- 家庭用ゲーム機・Steam Deck での速度 (2026-12-03、vsync 有りで 60 fps に張り付く。render の CPU 時間):
+  PS5 (1920x1080) ≈ 0.18 ms、Steam Deck (640x640、MSAA 4) ≈ 0.40 ms、もう 1 機種 (640x640) ≈ 0.9 ms。どれも余裕がある
 - 家庭用ゲーム機 2 機種のツールチェーンで描画部 (`VRMGpuRenderer.cpp`) のコンパイルを確認 (2026-12-02。
   リンク・実機は未確認)。SPIR-V を使う機種は今のパックのまま、PRIVATE の機種は上の機種専用形式のパック
   (機種のコンパイラで 2 組とも変換できることと、それを組み込んだ描画部のコンパイルまで確認)
 - 家庭用ゲーム機 (PS5) の本体へ組み込み (静的プラグイン・GL 抜き・機種専用形式のシェーダー)、実機で
   Windows と同じ画になることを確認 (2026-12-02。上の «プラグインの GL 抜きビルド»)
-- 未対応・未確認: もう 1 機種 (SPIR-V) の実機、家庭用ゲーム機での速度、macOS (MSL)、
+- もう 1 機種 (Vulkan・SPIR-V) の本体へも静的プラグインとして組み込み (シェーダーは今の SPIR-V のパックのまま)、
+  実機で 3 通りが Windows と同じ画になることを確認 (2026-12-03。縮小 160x160 で差は縁の 1〜3 点。render の CPU 時間 ≈ 0.9 ms、
+  vsync で 60 fps)
+- Linux: GPU モードの本体 (`-DKRKRZ_CANVAS_GPU=ON -DKRKRZ_USE_OPENGL=OFF`) を sniper の Docker 環境でビルドし
+  (glibc 2.30 まで・GLIBCXX 依存なし)、Steam Deck の実機で VRM 0.x / 1.0・表情・輪郭線の 3 通りが Windows と
+  同じ画になることを確認 (2026-12-03。差は縁の数画素)
+- 未対応・未確認: macOS (MSL)、
   materialColorBind、同じ BufferGeometry をモーフの違う複数メッシュで共有する場合
 
 同じ glTF material を複数の primitive が使うとき、textureTransformBind が最後に作った primitive の
