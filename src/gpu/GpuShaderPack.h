@@ -7,6 +7,7 @@
 //   作り方 (プラグインのビルド):
 //     gpushaderc.py builtin --raw -o MyShaders.inc shaders.json                    (SPIR-V。ソースも入る)
 //     gpushaderc.py builtin --raw --target dxil --symbol MyShaderPackDXIL -o MyShadersDXIL.inc shaders.json
+//     gpushaderc.py builtin --raw --target msl --symbol MyShaderPackMSL -o MyShadersMSL.inc shaders.json
 //   使い方:
 //     tvpgpu::ShaderPack pack;
 //     pack.Open(TVPGpuBuiltinShaderPack, TVPGpuBuiltinShaderPackSize);
@@ -14,7 +15,7 @@
 //     // e->vs / e->fs を SDL_CreateGPUShader の code に、e->vsCounts / e->fsCounts を num_* に渡す
 //
 // パックの形式 (gpushaderc.py write_pack と同じ):
-//   "KZGS" u32 version(=2) u32 format(1=SPIR-V 2=機種専用 3=DXIL) u32 count
+//   "KZGS" u32 version(=2) u32 format(1=SPIR-V 2=機種専用 3=DXIL 4=MSL) u32 count
 //   count 回: u64 key, (u32 len, bytes) x 3 (頂点コード / フラグメントコード / リフレクション)
 // リフレクションは行ごとのテキスト。--raw で作ったパックには stage ごとの数の行
 //   C <v|f> <samplers> <storage_textures> <storage_buffers> <uniform_buffers>
@@ -61,7 +62,8 @@ public:
 		const char* reflection = nullptr; uint32_t reflectionSize = 0;
 		Counts vsCounts, fsCounts;
 	};
-	enum Format : uint32_t { Spirv = 1, Private = 2, Dxil = 3 };
+	//! Msl のコードは MSL のソース (UTF-8、終端の 0 無し)。エントリポイントは main0
+	enum Format : uint32_t { Spirv = 1, Private = 2, Dxil = 3, Msl = 4 };
 
 	//! data はこのオブジェクトより長く生きること (コピーしない)
 	bool Open( const void* data, size_t size )

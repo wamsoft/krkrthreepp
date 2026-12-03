@@ -1,7 +1,7 @@
 // VRM / glTF を SDL_GPU で描く描画部 (VRMGpuRenderer.hpp 参照)
 //
-// シェーダーは shaders/ の #version 450 GLSL を gpushaderc.py で SPIR-V / DXIL のパックにしたもの
-// (VRMGpuShaders.inc / VRMGpuShadersDXIL.inc)。作り直し方は CMakeLists.txt のコメント。
+// シェーダーは shaders/ の #version 450 GLSL を gpushaderc.py で SPIR-V / DXIL / MSL のパックにしたもの
+// (VRMGpuShaders.inc / VRMGpuShadersDXIL.inc / VRMGpuShadersMSL.inc)。作り直し方は CMakeLists.txt のコメント。
 // 機種専用形式 (SDL_GPU の PRIVATE) のパックはビルド時に作る (KRKRTHREEPP_GPU_PRIVATE。CMakeLists.txt)。
 
 #include "VRMGpuRenderer.hpp"
@@ -11,6 +11,7 @@
 #include "GpuShaderPack.h"
 #include "VRMGpuShaders.inc"
 #include "VRMGpuShadersDXIL.inc"
+#include "VRMGpuShadersMSL.inc"
 #ifdef KRKRTHREEPP_GPU_PRIVATE
 #include "VRMGpuShadersPrivate.inc"
 #endif
@@ -276,7 +277,8 @@ namespace krkrvrm {
             SDL_GPUShaderCreateInfo ci{};
             ci.code = vertex ? e.vs : e.fs;
             ci.code_size = vertex ? e.vsSize : e.fsSize;
-            ci.entrypoint = "main";
+            // spirv-cross は MSL のエントリポイントを main0 に改名する
+            ci.entrypoint = shaderFormat == SDL_GPU_SHADERFORMAT_MSL ? "main0" : "main";
             ci.format = shaderFormat;
             ci.stage = vertex ? SDL_GPU_SHADERSTAGE_VERTEX : SDL_GPU_SHADERSTAGE_FRAGMENT;
             const auto& c = vertex ? e.vsCounts : e.fsCounts;
@@ -1133,6 +1135,9 @@ namespace krkrvrm {
         } else if (formats & SDL_GPU_SHADERFORMAT_DXIL) {
             impl_->pack.Open(VRMGpuShaderPackDXIL, VRMGpuShaderPackDXILSize);
             impl_->shaderFormat = SDL_GPU_SHADERFORMAT_DXIL;
+        } else if (formats & SDL_GPU_SHADERFORMAT_MSL) {
+            impl_->pack.Open(VRMGpuShaderPackMSL, VRMGpuShaderPackMSLSize);
+            impl_->shaderFormat = SDL_GPU_SHADERFORMAT_MSL;
         } else {
             impl_->error = "no usable shader format";
         }

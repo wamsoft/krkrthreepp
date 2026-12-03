@@ -56,11 +56,12 @@ endif()
 # GPU モード (本体の SDL_GPU 版 Canvas) 用の描画部 src/gpu/ (Threepp.GPURenderer)。
 # SDL3 を使う本体 (KRKRZ_VARIANT=SDL) の中でビルドするときは既定 ON で、GL 版の本体でも同じ DLL が
 # 動く (GPU モードでなければ GPURenderer が作れないだけ)。本体と同じ SDL3 (SDL3::SDL3) をリンクする。
-# macOS (Metal) はシェーダーの形式 (MSL) が未対応なので外す。
+# macOS (Metal) は MSL のパック (VRMGpuShadersMSL.inc) を使う。
 # シェーダー (src/gpu/shaders/) を変えたら src/gpu/shaders/ で .inc を作り直す:
 #   python <src/core>/common/visual/gpu/gpushaderc.py builtin --raw --prefix VRMGpu -o ../VRMGpuShaders.inc shaders.json
 #   python <src/core>/common/visual/gpu/gpushaderc.py builtin --raw --target dxil --symbol VRMGpuShaderPackDXIL -o ../VRMGpuShadersDXIL.inc shaders.json
-if (DEFINED KRKRZ_VARIANT AND KRKRZ_VARIANT STREQUAL "SDL" AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN)
+#   python <src/core>/common/visual/gpu/gpushaderc.py builtin --raw --target msl --symbol VRMGpuShaderPackMSL -o ../VRMGpuShadersMSL.inc shaders.json
+if (DEFINED KRKRZ_VARIANT AND KRKRZ_VARIANT STREQUAL "SDL" AND NOT ANDROID AND NOT EMSCRIPTEN)
     set(_KRKRTHREEPP_GPU_DEFAULT ON)
 else ()
     set(_KRKRTHREEPP_GPU_DEFAULT OFF)
