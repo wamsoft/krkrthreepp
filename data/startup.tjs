@@ -9,6 +9,7 @@
  *
  *   (無指定)  … VRM ビューア (viewer.tjs)。ウィンドウへ .vrm/.vrma をドロップして表示
  *   -cube     … 回転キューブ最小デモ (cube.tjs)。-shot=out / -lit は従来どおり
+ *   -vrm=名前 … <名前>.vrm を表示 (samples/ も探す。サンプルは python fetch_samples.py で取得)
  *
  * ※ 3D 表示は WINVER ビルド (x64-windows-win) 推奨。SDL/GL ビルドは画面デバイスと
  *   GLCompositor が GL コンテキストを取り合い黒画面になる (core doc/GLCompositor.md)。
@@ -48,6 +49,10 @@ function makeGLAdaptor(win, sw, sh)
     a.setScreenSize(sw, sh);
     return a;
 }
+
+// fetch_samples.py で取ったサンプル (samples/) を自動パスに足す。
+// -vrm=Seed-san のように拡張子なしの名前で読める
+Storages.addAutoPath("samples/");
 
 // --- 起動分岐 --------------------------------------------------------------
 if (System.getArgument("-cube") !== void) {

@@ -58,6 +58,7 @@ The plugin has four layers:
 - `README.md` — Japanese documentation with class listing and usage examples
 - `data/startup.tjs` — サンプル起動エントリ (リンク + `makeGLAdaptor` + 分岐。既定=viewer / `-cube`=cube)
 - `data/viewer.tjs` — VRM ビューアサンプル (ファイルドロップで .vrm/.vrma 表示。ドロップは WINVER のみ)
+- `data/fetch_samples.py` — 動作確認用 VRM を vrm-c/vrm-specification の samples/ から固定コミットで `data/samples/` (追跡しない) へ取得。`startup.tjs` が samples/ を自動パスに足すので `-vrm=Seed-san` で表示。モデルのライセンスと Seed-san のクレジット表記は README «VRM サンプルモデルの取得»
 - `data/cube.tjs` / `data/basic.tjs` — threepp 描画の最小デモ (テクスチャ付き回転キューブ / フラグ付き
   スモークテスト。VRM 抜き。`GLRenderer` → GL アダプタ `.capture` → dest レイヤ合成の確認用)
 

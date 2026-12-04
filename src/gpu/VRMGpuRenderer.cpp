@@ -1101,7 +1101,18 @@ namespace krkrvrm {
             const bool basic = dynamic_cast<threepp::MeshBasicMaterial*>(d.material) != nullptr;
             const float sh = basic ? 1.f : 0.6f;
             bool hasMap = false, hasEmissiveMap = false;
-            if (auto* mm = dynamic_cast<threepp::MaterialWithMap*>(d.material)) hasMap = mm->map != nullptr;
+            // map の UV 変換 (glTF の KHR_texture_transform は GLTFLoader が Texture の offset/repeat に入れる)。
+            // GL 版 (threepp の uvTransform) と同じく map のものを全テクスチャに使う。回転は未対応
+            float uvOx = 0.f, uvOy = 0.f, uvSx = 1.f, uvSy = 1.f;
+            if (auto* mm = dynamic_cast<threepp::MaterialWithMap*>(d.material)) {
+                hasMap = mm->map != nullptr;
+                if (hasMap) {
+                    uvOx = mm->map->offset.x;
+                    uvOy = mm->map->offset.y;
+                    uvSx = mm->map->repeat.x;
+                    uvSy = mm->map->repeat.y;
+                }
+            }
             threepp::Color em{0.f, 0.f, 0.f};
             if (auto* me = dynamic_cast<threepp::MaterialWithEmissive*>(d.material)) {
                 em = me->emissive;
@@ -1114,7 +1125,7 @@ namespace krkrvrm {
             set4(f.rimFactor, 0, 0, 0, 1.f);
             set4(f.matcapColor, 0, 0, 0, 0);
             set4(f.shading, 0.f, basic ? 1.f : 0.5f, 1.f, 0.f);
-            set4(f.uvXform, 0, 0, 1, 1);
+            set4(f.uvXform, uvOx, uvOy, uvSx, uvSy);
             set4(f.flags, hasMap ? 1.f : 0.f, hasEmissiveMap ? 1.f : 0.f, 0, 0);
         }
     };

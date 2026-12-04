@@ -197,6 +197,8 @@ MToon 描画部をリンクする単独の CMake プロジェクトで、Windows
   最大 32 個の (番号, 重み) を uniform で渡して頂点シェーダーで足す。不透明 → 半透明 (奥から) の順。
   頂点・インデックス・テクスチャは初回だけ転送し、毎フレームの転送は骨の行列だけ (転送用バッファは使い回す)
 - MToon 以外のマテリアルは色・map・emissive だけの簡易表示 (固定ライト。MeshBasicMaterial は陰影なし)。
+  metalness / roughness は見ないので、metallic が高い PBR 材は GL 版 (物理ベースで暗く出る) より明るく出る。
+  map の UV 変換 (glTF の KHR_texture_transform の offset / scale) は反映する (2026-12-04。回転は未対応)。
   シーンのライト・PBR (metalness / roughness)・影・環境マップは使わない
 - シェーダーは `src/gpu/shaders/` の `#version 450` を gpushaderc.py で SPIR-V / DXIL のパック
   (`VRMGpuShaders.inc` / `VRMGpuShadersDXIL.inc`) にしたもの。作り直し方は `CMakeLists.txt` のコメント。

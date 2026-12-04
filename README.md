@@ -214,6 +214,34 @@ krkrz64.exe <ABS data> -readencoding=UTF-8 -cube
 3D 表示は WINVER ビルド (x64-windows-win) 推奨。VRM 立ち絵の**エディタ環境**
 (ADV サンプル + ブラウザ編集 UI)は別リポジトリ krkrz_vrmsys。
 
+### VRM サンプルモデルの取得
+
+動作確認用の VRM はリポジトリに入れず、[`data/fetch_samples.py`](data/fetch_samples.py) で
+VRM コンソーシアムの公式リポジトリ [vrm-c/vrm-specification](https://github.com/vrm-c/vrm-specification)
+の `samples/` から固定コミットで `data/samples/` へ取得します (大きさと sha256 を照合。
+Python 3 の標準ライブラリだけで動くので Windows / macOS / Linux 共通)。`startup.tjs` が
+`samples/` を自動パスに足すので、`-vrm=名前` (拡張子なし) で表示できます。
+
+```bash
+python data/fetch_samples.py          # 既定のセット (約 11MB)
+python data/fetch_samples.py --all    # VRM1_Constraint_Twist_Sample も取る (+約 10MB)
+python data/fetch_samples.py --list   # 一覧
+krkrz64.exe <ABS data> -readencoding=UTF-8 -vrm=Seed-san
+```
+
+| ファイル | 内容 | 権利者 / ライセンス |
+|---|---|---|
+| `Seed-san.vrm` | MToon・PBR・SpringBone・Constraint・表情 (モーフ / UV 変形)・視線 | VirtualCast, Inc. / VRM Public License 1.0 (**クレジット表記が必要**) |
+| `VRMC_materials_mtoon_UV_Animation_Test.vrm` | MToon の UV アニメーション | pixiv Inc. / VRM Public License 1.0 |
+| `VRMC_vrm_expressions_isBinary_Overrides.vrm` | 表情の isBinary / override (上書きする側) | pixiv Inc. / VRM Public License 1.0 |
+| `VRMC_vrm_expressions_isBinary_Overridden.vrm` | 同 (上書きされる側) | pixiv Inc. / VRM Public License 1.0 |
+| `VRM1_Constraint_Twist_Sample.vrm` (`--all`) | MToon・SpringBone・Constraint (Roll / Aim)・視線 (ボーン) | pixiv Inc. / VRM Public License 1.0 |
+
+どれも再配布・改変・商用利用が許されたモデルですが、Seed-san を作品やデモの画面・配布物に
+使うときは «Seed-san model by VirtualCast, Inc.» のクレジットを表記してください。各モデルの
+条件の正本は取得元の `samples/<名前>/README.md` とモデル内のメタ情報です。VRoid の
+AvatarSample は再配布不可なので含めていません。
+
 ---
 
 ## 保留中クラス一覧

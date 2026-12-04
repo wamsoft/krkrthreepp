@@ -16,6 +16,9 @@ data/*.vrma
 data/out.png
 data/shot.png
 
+# fetch_samples.py が取ってくる VRM サンプル (追跡しない)
+data/samples/
+
 # キャラクターレジストリ(実行時生成。作業モード「キャラ」が管理する)
 data/chars/
 
