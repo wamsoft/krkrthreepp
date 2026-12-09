@@ -58,9 +58,9 @@ endif()
 # 動く (GPU モードでなければ GPURenderer が作れないだけ)。本体と同じ SDL3 (SDL3::SDL3) をリンクする。
 # macOS (Metal) は MSL のパック (VRMGpuShadersMSL.inc) を使う。
 # シェーダー (src/gpu/shaders/) を変えたら src/gpu/shaders/ で .inc を作り直す:
-#   python <src/core>/common/visual/gpu/gpushaderc.py builtin --raw --prefix VRMGpu -o ../VRMGpuShaders.inc shaders.json
-#   python <src/core>/common/visual/gpu/gpushaderc.py builtin --raw --target dxil --symbol VRMGpuShaderPackDXIL -o ../VRMGpuShadersDXIL.inc shaders.json
-#   python <src/core>/common/visual/gpu/gpushaderc.py builtin --raw --target msl --symbol VRMGpuShaderPackMSL -o ../VRMGpuShadersMSL.inc shaders.json
+#   python <kzgpu>/tools/gpushaderc.py builtin --raw --prefix VRMGpu -o ../VRMGpuShaders.inc shaders.json
+#   python <kzgpu>/tools/gpushaderc.py builtin --raw --target dxil --symbol VRMGpuShaderPackDXIL -o ../VRMGpuShadersDXIL.inc shaders.json
+#   python <kzgpu>/tools/gpushaderc.py builtin --raw --target msl --symbol VRMGpuShaderPackMSL -o ../VRMGpuShadersMSL.inc shaders.json
 if (DEFINED KRKRZ_VARIANT AND KRKRZ_VARIANT STREQUAL "SDL" AND NOT ANDROID AND NOT EMSCRIPTEN)
     set(_KRKRTHREEPP_GPU_DEFAULT ON)
 else ()
@@ -97,9 +97,15 @@ endif ()
 if (NOT DEFINED KRKRTHREEPP_GPU_PRIVATE_FS_CMD)
     set(KRKRTHREEPP_GPU_PRIVATE_FS_CMD "" CACHE STRING "shader compiler command for SDL_GPU PRIVATE fragment shaders ({in} / {out})")
 endif ()
-# 本体の gpushaderc.py。既定は krkrz_dev の配置 (src/core)。本体を別の場所に置くビルドはコマンドと一緒に渡す
+# gpushaderc.py (SDL_GPU 共通部 kzgpu の tools/)。既定は本体が使う kzgpu (KRKRZ_KZGPU_DIR)、無ければ krkrz_dev の配置。
+# 別の場所に置くビルドはコマンドと一緒に渡す
 if (NOT DEFINED KRKRTHREEPP_GPUSHADERC)
-    set(KRKRTHREEPP_GPUSHADERC "${CMAKE_SOURCE_DIR}/src/core/common/visual/gpu/gpushaderc.py" CACHE FILEPATH "gpushaderc.py of the engine")
+    if (DEFINED KRKRZ_KZGPU_DIR)
+        set(_vrm_gpushaderc "${KRKRZ_KZGPU_DIR}/tools/gpushaderc.py")
+    else ()
+        set(_vrm_gpushaderc "${CMAKE_SOURCE_DIR}/src/core/external/kzgpu/tools/gpushaderc.py")
+    endif ()
+    set(KRKRTHREEPP_GPUSHADERC "${_vrm_gpushaderc}" CACHE FILEPATH "gpushaderc.py (kzgpu)")
 endif ()
 if (KRKRTHREEPP_GPU AND KRKRTHREEPP_GPU_PRIVATE_VS_CMD AND KRKRTHREEPP_GPU_PRIVATE_FS_CMD)
     if (NOT EXISTS "${KRKRTHREEPP_GPUSHADERC}")
