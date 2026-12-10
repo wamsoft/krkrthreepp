@@ -7,7 +7,7 @@
 **調査日:** 2026-08-01
 **目的:** three-vrm（three.js 用 VRM ライブラリ, v3.5.1）相当のシステムを、threepp（three.js の C++ 移植, r129 ベース）上に **C++ で構築**し、吉里吉里 / C++ ゲームと統合できるか。
 
-**背景:** 既存の JS 版エンジン `d:/test/jsengine` が ThreeJS(r176) + ThreeVRM(v3.5.1) を OpenGLES 上で動作させ済み。それをそのまま持ち込む案もあるが、C++ ベースなら実行性能と C++ ゲームとの親和性で有利になるため、本レポートで移植可否と計画を精査した。
+**背景:** 既存の JS 版エンジンが ThreeJS(r176) + ThreeVRM(v3.5.1) を OpenGLES 上で動作させ済み。それをそのまま持ち込む案もあるが、C++ ベースなら実行性能と C++ ゲームとの親和性で有利になるため、本レポートで移植可否と計画を精査した。
 
 ---
 
@@ -35,7 +35,7 @@
 - **threepp:** three.js **r129** ベースの C++ 移植（fork: `wtnbgo/threepp` @ tag 2026-06-17）。
 - **VRM 対応方針:** まず **VRM 1.0 のみ**先行（拡張が `VRMC_*` に分離・明文化されていて明快）。VRM 0.x は後半で軸反転・暗黙 tail 補正を追加（infosia/VRM.h が両対応なので追加は限定的）。
 
-### 目標 API サーフェス（jsengine の vrmkit を雛形に）
+### 目標 API サーフェス（JS 版エンジンの vrmkit を雛形に）
 
 **低レベル（three-vrm 相当ランタイム）**
 - ローダ（VRM0/1 の glTF 解析 + `VRMUtils.rotateVRM0` / `removeUnnecessaryVertices` / `combineSkeletons` 相当）
@@ -46,7 +46,7 @@
 - `vrm.update(delta)`（上記を束ねる総合更新）
 - MToon マテリアル + VRM0 マテリアル互換
 - VRMA（`VRMC_vrm_animation` 1.0 読み込み + リターゲット、AnimationMixer 相当）
-- `firstPerson` は **jsengine 未使用のため優先度低**
+- `firstPerson` は **JS 版エンジンで未使用のため優先度低**
 
 **高レベル（`VRMActor` 相当・ゲーム側公開 API）**
 `update(dtSec)` 一本で「procedural/VRMA ロコモーション → mixer → 表情フェード＋自動まばたき＋口パク → vrm.update」を回す薄いラッパ。位置/向き（`setPosition` / `faceTowards` / `teleportTo` / `settle`）、モーション（`addClip` / `playEmote` / `playLoop` / `setLocomotionClips`）、表情（`setExpression` / `setEmotion` / `setMouthOpen`）、視線（`lookAtTarget`）、ボーン参照（`bone` / `boneWorldPosition`）。
@@ -93,7 +93,7 @@
 | **LookAt** | 実装可能 | Quaternion/Euler/Matrix4/Vector3 が three.js 同等に完備（`setFromUnitVectors`/`rotateTowards`/`Matrix4::lookAt` 等） |
 | **SpringBone** | 実装可能 | 数学＋world↔local 変換完備。衝突用 `math/Sphere.hpp` / `math/Capsule.hpp` あり。毎フレーム駆動は本体ループで `mixer.update → spring.update(dt) → render` の順に明示呼び出しが確実（`onBeforeRender` フックは補助） |
 | **MToon** | 実装可能（一部軽微な拡張） | `ShaderMaterial`＋`#include` チャンク機構＋skinning/morph 自動注入。**要点は下記** |
-| **FirstPerson** | 実装可能（優先度低） | `core/Layers.hpp`（マスク）で一人称/三人称カメラの可視分け。jsengine 未使用 |
+| **FirstPerson** | 実装可能（優先度低） | `core/Layers.hpp`（マスク）で一人称/三人称カメラの可視分け。JS 版エンジンで未使用 |
 | **アニメーション(VRMA)** | 実装可能 | AnimationMixer/Clip/各 KeyframeTrack（Linear/Cubic/Discrete、`makeAdditive`）。PropertyBinding が quaternion/position/scale/morphTargetInfluences[i]/material 値を全対応。`findNode` が `skeleton->getBoneByName` でボーン名解決 |
 
 ### MToon の実装ポイント（最重量ポイント・重点評価）
@@ -150,7 +150,7 @@
 14. **VRM 0.x 読み込み**（X 軸反転・暗黙 tail 補正。VRM.h 両対応で追加限定的）。
 
 ### 高レベル層（全フェーズ横断）
-`VRMActor` 相当（`update(dt)` 一本で歩行・モーション・表情・まばたき・口パク・視線）をゲーム側公開 API として被せる。目標は `d:/test/jsengine/samples/vrm_starter/vrmkit` の `VRMActor`。
+`VRMActor` 相当（`update(dt)` 一本で歩行・モーション・表情・まばたき・口パク・視線）をゲーム側公開 API として被せる。目標は JS 版エンジンのサンプル (vrm_starter/vrmkit) の `VRMActor`。
 
 ---
 
@@ -171,4 +171,4 @@
 - ruyo/VRM4U — https://github.com/ruyo/VRM4U
 - vrm-c/UniVRM — https://github.com/vrm-c/UniVRM
 - glTF パーサ: tinygltf https://github.com/syoyo/tinygltf / cgltf https://github.com/jkuhlmann/cgltf / fastgltf https://github.com/spnda/fastgltf
-- ローカル精査: `threepp/src/threepp/loaders/GLTFLoader.cpp`, `threepp/src/threepp/renderers/{gl,shaders}/`, `d:/test/jsengine/samples/vrm_starter/vrmkit/`
+- ローカル精査: `threepp/src/threepp/loaders/GLTFLoader.cpp`, `threepp/src/threepp/renderers/{gl,shaders}/`, JS 版エンジンの vrm_starter/vrmkit
