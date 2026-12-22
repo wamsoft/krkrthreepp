@@ -172,7 +172,7 @@ MToon 描画部をリンクする単独の CMake プロジェクトで、Windows
 
 - Windows の GPU モード専用ビルドで、GL 込みと GL 抜きのプラグインの GPU 描画 5 通り (VRM 0.x / 1.0・
   表情・輪郭線) がバイト一致
-- 家庭用ゲーム機 (PS5) の本体へ静的プラグインとして組み込み、実機で表示を確認 (2026-12-02)。シェーダーは
+- 家庭用ゲーム機の本体へ静的プラグインとして組み込み、実機で表示を確認 (2026-12-02)。シェーダーは
   機種専用形式のパックがビルド時に作られ、デバイスは PRIVATE で描く。VRM 0.x / 1.0・表情・輪郭線の 3 通りを
   `GLCompositor.capture` で読み戻し、Windows (Vulkan) と 4 画素おきに比べて 25600 点中の差は縁の 1〜4 点だけ
 - 静的リンクでは他のライブラリと名前がぶつかりうる: threepp の stb_image は `STB_IMAGE_STATIC` で
@@ -202,7 +202,7 @@ MToon 描画部をリンクする単独の CMake プロジェクトで、Windows
   シーンのライト・PBR (metalness / roughness)・影・環境マップは使わない
 - シェーダーは `src/gpu/shaders/` の `#version 450` を gpushaderc.py で SPIR-V / DXIL のパック
   (`VRMGpuShaders.inc` / `VRMGpuShadersDXIL.inc`) にしたもの。作り直し方は `CMakeLists.txt` のコメント。
-  機種専用形式 (SDL_GPU の PRIVATE。PS5 等) のパックは、本体の組み込みシェーダーと同じく機種側のビルドが作る:
+  機種専用形式 (SDL_GPU の PRIVATE。家庭用ゲーム機) のパックは、本体の組み込みシェーダーと同じく機種側のビルドが作る:
   CMake の `KRKRTHREEPP_GPU_PRIVATE_VS_CMD` / `KRKRTHREEPP_GPU_PRIVATE_FS_CMD` に機種のコンパイラのコマンド
   (gpushaderc.py の `--hlsl-compile-vs` / `-fs` と同じ書式) を渡すと、ビルド時に `VRMGpuShadersPrivate.inc` を
   作って組み込み (`KRKRTHREEPP_GPU_PRIVATE`)、デバイスが PRIVATE を受け付けるときはそれを使う。本体を
@@ -227,11 +227,11 @@ MToon 描画部をリンクする単独の CMake プロジェクトで、Windows
   交互だと SDL_GPU がリソースの組を描画ごとに作り直す) のと、同じインデックスバッファを付け直さないようにした
   (画は変更前とバイト一致)
 - 家庭用ゲーム機・Steam Deck での速度 (2026-12-03、vsync 有りで 60 fps に張り付く。render の CPU 時間):
-  PS5 (1920x1080) ≈ 0.18 ms、Steam Deck (640x640、MSAA 4) ≈ 0.40 ms、もう 1 機種 (640x640) ≈ 0.9 ms。どれも余裕がある
+  家庭用機 A (1920x1080) ≈ 0.18 ms、Steam Deck (640x640、MSAA 4) ≈ 0.40 ms、家庭用機 B (640x640) ≈ 0.9 ms。どれも余裕がある
 - 家庭用ゲーム機 2 機種のツールチェーンで描画部 (`VRMGpuRenderer.cpp`) のコンパイルを確認 (2026-12-02。
   リンク・実機は未確認)。SPIR-V を使う機種は今のパックのまま、PRIVATE の機種は上の機種専用形式のパック
   (機種のコンパイラで 2 組とも変換できることと、それを組み込んだ描画部のコンパイルまで確認)
-- 家庭用ゲーム機 (PS5) の本体へ組み込み (静的プラグイン・GL 抜き・機種専用形式のシェーダー)、実機で
+- 家庭用ゲーム機の本体へ組み込み (静的プラグイン・GL 抜き・機種専用形式のシェーダー)、実機で
   Windows と同じ画になることを確認 (2026-12-02。上の «プラグインの GL 抜きビルド»)
 - もう 1 機種 (Vulkan・SPIR-V) の本体へも静的プラグインとして組み込み (シェーダーは今の SPIR-V のパックのまま)、
   実機で 3 通りが Windows と同じ画になることを確認 (2026-12-03。縮小 160x160 で差は縁の 1〜3 点。render の CPU 時間 ≈ 0.9 ms、

@@ -211,8 +211,7 @@ krkrz64.exe <ABS data> -readencoding=UTF-8 -cube
 前提: エンジン隣の plugin64 に `krkrthreepp.dll` を配置(`data/startup.tjs` は
 開発ビルド `../build/x64-windows/Release/krkrthreepp.dll` も探索する)。GL コンテキストは
 本体内蔵 GLCompositor を使う(旧エンジンのみ `krkrgles.dll` の GLESAdaptor へフォールバック)。
-3D 表示は WINVER ビルド (x64-windows-win) 推奨。VRM 立ち絵の**エディタ環境**
-(ADV サンプル + ブラウザ編集 UI)は別リポジトリ krkrz_vrmsys。
+3D 表示は WINVER ビルド (x64-windows-win) 推奨。
 
 ### VRM サンプルモデルの取得
 
